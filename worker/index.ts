@@ -20,6 +20,7 @@
 //   POST   /api/settings/preset, /api/settings/preview -> see settings.ts
 //   GET    /api/priorities?today=YYYY-MM-DD -> exactly what prioritise() returns (src/types/priority.ts)
 //   GET    /api/forecast?today=YYYY-MM-DD   -> exactly what forecast() returns (src/types/forecast.ts)
+//   GET    /api/analytics?tz=&from=&to=&projectId= -> Analytics (src/types/analytics.ts), see analytics.ts
 //
 // plus the sign-in routes in auth.ts, the Google Calendar routes in google.ts and the Telegram bot's
 // routes in pamBot/index.ts. Each object is split across its own table and the tables
@@ -107,6 +108,7 @@ import { describeLoop, startsAfterDue, type Clash } from '../src/types/rules'
 import { currentUser, handleAuth, HttpError } from './auth'
 import { eventStatements, listEvents, type EventQuery } from './events'
 import { handleGoogle } from './google'
+import { analyticsFor, parseAnalyticsQuery } from './analytics'
 import { clientOf, deleteStatements } from './history'
 import { countRequest, parseUsageReport } from './usage'
 import type { ChangeSource, ClientOnlyAction } from '../src/types/usage'
@@ -998,6 +1000,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext, handled
   // One per user, so there is no /api/settings/:id, only /api/settings/preset and /preview
   const isSettings = name === 'settings' && rest.length === 0
   const isPlanning = (name === 'priorities' || name === 'forecast') && !rawId
+  const isAnalytics = name === 'analytics' && !rawId
   const isPatch = name === 'tasks' && rawId !== undefined && rest.length === 0 && request.method === 'PATCH'
   const isImport = name === 'projects' && rest.length === 1 && rest[0] === 'import'
   const isAction = name === 'tasks' && rest.length === 1 && rest[0] === 'action'
@@ -1006,7 +1009,7 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext, handled
   const isUsage = name === 'usage' && !rawId
   if (
     api !== 'api' ||
-    !(resource || name === 'auth' || isGoogle || isEvents || isSettings || isPlanning || isTelegram || isUsage) ||
+    !(resource || name === 'auth' || isGoogle || isEvents || isSettings || isPlanning || isAnalytics || isTelegram || isUsage) ||
     (rest.length > 0 && !isGoogle && !isImport && !isAction)
   ) {
     return error(404, 'Not found')
@@ -1044,6 +1047,11 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext, handled
     if (isPlanning) {
       if (request.method !== 'GET') return error(405, 'Method not allowed')
       return json(await planning(env.DB, user.id, name as 'priorities' | 'forecast', parseToday(url.searchParams)))
+    }
+    // A GET, so never counted in usage_counts
+    if (isAnalytics) {
+      if (request.method !== 'GET') return error(405, 'Method not allowed')
+      return json(await analyticsFor(env.DB, user.id, parseAnalyticsQuery(url.searchParams)))
     }
     if (!resource) return await handleGoogle(env, request, user, [rawId, ...rest], () => readJson(request))
     const id = rawId ? decodeId(rawId) : undefined

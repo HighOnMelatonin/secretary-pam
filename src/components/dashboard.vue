@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // Main page: lists live projects, with archived ones in a section below, or prompts the user to
-// create one; or, at /calendar, shows the calendar instead of the list. Shown for every route;
+// create one; or, at /calendar, shows the calendar instead of the list, and at /analytics the
+// analytics view. Shown for every route;
 // the route says which form or details page, if any, is open in place of the list (see
 // router/index.ts).
 import { computed, onMounted, ref, watch } from 'vue'
@@ -19,6 +20,7 @@ import TaskRow from './taskRow.vue'
 import TaskDetails from './taskDetails.vue'
 import ListControls from './listControls.vue'
 import CalendarView from './calendarView.vue'
+import AnalyticsView from './analyticsView.vue'
 import GoogleSync from './googleSync.vue'
 import { useGoogleSync } from '@/stores/googleSync'
 import { useProjectView } from '@/stores/projectView'
@@ -231,7 +233,7 @@ watch(
     if (loading.value) return
     editor.value = editorForRoute()
     if (!editor.value) openedInApp = false
-    const isList = route.name === 'dashboard' || route.name === 'calendar'
+    const isList = route.name === 'dashboard' || route.name === 'calendar' || route.name === 'analytics'
     if (!isList && !editor.value && !page.value) router.replace({ name: 'dashboard' })
   },
   { immediate: true },
@@ -413,6 +415,8 @@ async function onToggleTask(task: Task) {
       @edit-task="open({ name: 'edit-task', params: { id: $event.id } })"
       @toggle-task="onToggleTask"
     />
+
+    <AnalyticsView v-else-if="route.name === 'analytics'" :projects="projects" />
 
     <!-- The list: the upcoming tasks, then the projects -->
     <template v-else>

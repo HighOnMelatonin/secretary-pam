@@ -26,6 +26,10 @@
 -- was at a moment: which projects a task was in, or a project's name or delivery date then. That
 -- moment is found by id, not by time, since one save writes many rows in the same millisecond.
 --
+-- THE ANALYTICS VIEW (README, Analytics) counts by the same rules as queries 2, 5 and 6, in
+-- worker/analytics.ts. Change a rule here, change it there too: worker/__tests__/queries.spec.ts
+-- checks the two agree.
+--
 -- ERRANDS (README, Errands) are tasks with kind errand: personal to-dos in no project. The project
 -- metrics (queries 1, 2, 5 and 6) count project tasks only, by the kind a task had at the moment
 -- counted. Rows logged before errands existed (migration 0014) have no kind, and are project tasks,
@@ -86,8 +90,8 @@ LEFT JOIN created ON created.project_id = adds.project_id
 ORDER BY adds.project_id, adds.id;
 
 -- 2. Task completion rate. Project tasks ticked off, and reopened (unticked), in each local week
--- (from Monday): over all of them, and for each project the task was in when it was ticked off or
--- reopened. Errands are in query 10.
+-- (from Monday): over all of them, for each project the task was in when it was ticked off or
+-- reopened, and under (no project) for tasks in none. Errands are in query 10.
 WITH settings AS (SELECT 'you@example.com' AS email, '+8 hours' AS local_offset, 24 AS planned_within_hours, 10 AS archive_window_seconds, 0 AS include_google_tasks, 'the-task-or-project-id' AS audit_id),
 me AS (SELECT users.id AS user_id FROM users, settings WHERE users.email = settings.email),
 logged AS (SELECT history.* FROM history JOIN me USING (user_id)),
@@ -108,12 +112,12 @@ ticks AS (
     AND c.row_key NOT IN (SELECT task_id FROM google_tasks)
     AND coalesce(c.data ->> '$.kind', 'task') = 'task'
 ),
--- Each tick with each project the task was in just before it: the link's latest row then is an
--- insert or its baseline, not a delete
+-- Each tick with each project the task was in just before it, or NULL if none: the link's latest
+-- row then is an insert or its baseline, not a delete
 in_projects AS (
   SELECT ticks.*, m.data ->> '$.project_id' AS project_id
   FROM ticks
-  JOIN logged m ON m.table_name = 'project_tasks' AND m.data ->> '$.task_id' = ticks.task_id
+  LEFT JOIN logged m ON m.table_name = 'project_tasks' AND m.data ->> '$.task_id' = ticks.task_id
     AND m.id < ticks.id AND m.op IN ('insert', 'baseline')
     AND NOT EXISTS (
       SELECT 1 FROM logged later
@@ -125,12 +129,12 @@ SELECT * FROM (
   FROM ticks GROUP BY week
   UNION ALL
   SELECT week, project_id,
-    (SELECT p.data ->> '$.name' FROM logged p WHERE p.table_name = 'projects' AND p.row_key = in_projects.project_id
-     ORDER BY p.id DESC LIMIT 1),
+    coalesce((SELECT p.data ->> '$.name' FROM logged p WHERE p.table_name = 'projects' AND p.row_key = in_projects.project_id
+              ORDER BY p.id DESC LIMIT 1), '(no project)'),
     sum(completed), sum(reopened)
   FROM in_projects GROUP BY week, project_id
 )
-ORDER BY week, project_id IS NOT NULL, project;
+ORDER BY week, project <> '(all tasks)', project_id IS NULL, project;
 
 -- 3. Projects created, in each local week (from Monday) and month
 WITH settings AS (SELECT 'you@example.com' AS email, '+8 hours' AS local_offset, 24 AS planned_within_hours, 10 AS archive_window_seconds, 0 AS include_google_tasks, 'the-task-or-project-id' AS audit_id),
@@ -190,7 +194,7 @@ FROM archived, settings
 ORDER BY archived.id;
 
 -- 5. Deadline extensions. Each time a project task's due date or a project's delivery date moved
--- later, counted for each project, with the days added. A task's extension counts for every project
+-- later, counted for each project in each local week (from Monday), with the days added. A task's extension counts for every project
 -- it was in at the time, or under no project. Setting a first date, clearing one, moving one
 -- earlier and changing a start date aren't extensions, and nor is an errand's due date moving.
 WITH settings AS (SELECT 'you@example.com' AS email, '+8 hours' AS local_offset, 24 AS planned_within_hours, 10 AS archive_window_seconds, 0 AS include_google_tasks, 'the-task-or-project-id' AS audit_id),
@@ -203,13 +207,13 @@ google_tasks AS (
     AND ((op = 'insert' AND source = 'google') OR (op = 'baseline' AND data ->> '$.google_account' IS NOT NULL))
 ),
 moves AS (
-  SELECT id, 'task due date' AS kind, row_key AS item_id, old_data ->> '$.due_date' AS old_date, data ->> '$.due_date' AS new_date
+  SELECT id, at, 'task due date' AS kind, row_key AS item_id, old_data ->> '$.due_date' AS old_date, data ->> '$.due_date' AS new_date
   FROM changes
   WHERE table_name = 'tasks' AND op = 'update' AND data ->> '$.due_date' > old_data ->> '$.due_date'
     AND row_key NOT IN (SELECT task_id FROM google_tasks)
     AND coalesce(data ->> '$.kind', 'task') = 'task'
   UNION ALL
-  SELECT id, 'delivery date', row_key, old_data ->> '$.delivery_date', data ->> '$.delivery_date'
+  SELECT id, at, 'delivery date', row_key, old_data ->> '$.delivery_date', data ->> '$.delivery_date'
   FROM changes
   WHERE table_name = 'projects' AND op = 'update' AND data ->> '$.delivery_date' > old_data ->> '$.delivery_date'
 ),
@@ -227,20 +231,23 @@ by_project AS (
   WHERE moves.kind = 'task due date'
 )
 SELECT
+  date(datetime(by_project.at, settings.local_offset), '-6 days', 'weekday 1') AS week,
   project_id,
   coalesce((SELECT p.data ->> '$.name' FROM logged p WHERE p.table_name = 'projects' AND p.row_key = by_project.project_id
             ORDER BY p.id DESC LIMIT 1), '(no project)') AS project_name,
   kind,
   count(*) AS extensions,
   CAST(sum(julianday(new_date) - julianday(old_date)) AS INTEGER) AS days_added
-FROM by_project
-GROUP BY project_id, kind
-ORDER BY project_id IS NULL, project_name, kind;
+FROM by_project, settings
+GROUP BY week, project_id, kind
+ORDER BY week, project_id IS NULL, project_name, kind;
 
 -- 6. Deadlines met. Each project task ticked off, on time if its local completion date is no later
 -- than its due date, and each project completed (as in query 4) against its delivery date at that
--- moment. Items with no date are listed as no date and left out of on_time_percent. Errands aren't
--- judged here; query 10 has them.
+-- moment, with the local week (from Monday) it was done in. A task is listed once for each project
+-- it was in when ticked off, or under (no project); a project, under itself. Items with no date are
+-- listed as no date and left out of on_time_percent, which counts each item once, whatever projects
+-- it was in. Errands aren't judged here; query 10 has them.
 WITH settings AS (SELECT 'you@example.com' AS email, '+8 hours' AS local_offset, 24 AS planned_within_hours, 10 AS archive_window_seconds, 0 AS include_google_tasks, 'the-task-or-project-id' AS audit_id),
 me AS (SELECT users.id AS user_id FROM users, settings WHERE users.email = settings.email),
 logged AS (SELECT history.* FROM history JOIN me USING (user_id)),
@@ -273,13 +280,13 @@ completed_projects AS (
     )
 ),
 items AS (
-  SELECT 'task' AS kind, ticked.task_id AS id, ticked.data ->> '$.name' AS name,
+  SELECT 'task' AS kind, ticked.id AS event_id, ticked.task_id AS id, ticked.data ->> '$.name' AS name,
     date(datetime(ticked.at, settings.local_offset)) AS done_on, ticked.data ->> '$.due_date' AS deadline
   FROM ticked, settings
   WHERE ticked.task_id NOT IN (SELECT task_id FROM google_tasks)
     AND coalesce(ticked.data ->> '$.kind', 'task') = 'task'
   UNION ALL
-  SELECT 'project', c.project_id,
+  SELECT 'project', c.id, c.project_id,
     (SELECT p.data ->> '$.name' FROM logged p WHERE p.table_name = 'projects' AND p.row_key = c.project_id AND p.id < c.id
      ORDER BY p.id DESC LIMIT 1),
     date(datetime(c.at, settings.local_offset)),
@@ -291,12 +298,34 @@ judged AS (
   SELECT items.*,
     CASE WHEN deadline IS NULL THEN 'no date' WHEN done_on <= deadline THEN 'on time' ELSE 'late' END AS status
   FROM items
+),
+percent AS (
+  SELECT judged.*, date(done_on, '-6 days', 'weekday 1') AS week,
+    round(100.0 * sum(status = 'on time') OVER (PARTITION BY kind) / nullif(sum(status <> 'no date') OVER (PARTITION BY kind), 0), 1)
+      AS on_time_percent
+  FROM judged
+),
+-- Each task with each project it was in just before it was ticked off, or NULL if none, after
+-- on_time_percent, so that counts each task once
+by_project AS (
+  SELECT percent.*, percent.id AS project_id FROM percent WHERE kind = 'project'
+  UNION ALL
+  SELECT percent.*, m.data ->> '$.project_id'
+  FROM percent
+  LEFT JOIN logged m ON m.table_name = 'project_tasks' AND m.data ->> '$.task_id' = percent.id
+    AND m.id < percent.event_id AND m.op IN ('insert', 'baseline')
+    AND NOT EXISTS (
+      SELECT 1 FROM logged later
+      WHERE later.table_name = 'project_tasks' AND later.row_key = m.row_key AND later.id > m.id AND later.id < percent.event_id
+    )
+  WHERE percent.kind = 'task'
 )
-SELECT kind, id, name, done_on, deadline, status,
-  round(100.0 * sum(status = 'on time') OVER (PARTITION BY kind) / nullif(sum(status <> 'no date') OVER (PARTITION BY kind), 0), 1)
-    AS on_time_percent
-FROM judged
-ORDER BY kind, status = 'no date', done_on, id;
+SELECT kind, id, name, week, project_id,
+  coalesce((SELECT p.data ->> '$.name' FROM logged p WHERE p.table_name = 'projects' AND p.row_key = by_project.project_id
+            ORDER BY p.id DESC LIMIT 1), '(no project)') AS project_name,
+  done_on, deadline, status, on_time_percent
+FROM by_project
+ORDER BY kind, status = 'no date', done_on, id, project_id IS NULL, project_name;
 
 -- 7. Audit. Everything logged about one task or project (audit_id in the settings line): its own
 -- rows and the rows of the lists it is in or holds, oldest first. Its baseline row is included,

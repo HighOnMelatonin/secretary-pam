@@ -19,6 +19,7 @@ declare module 'vue-router' {
 export const routes: RouteRecordRaw[] = [
   { path: '/', name: 'dashboard', component: Dashboard },
   { path: '/calendar', name: 'calendar', component: Dashboard }, // ?month=YYYY-MM
+  { path: '/analytics', name: 'analytics', component: Dashboard }, // ?weeks=4|12|26&project=<id>
   { path: '/login', name: 'login', component: Login, props: { mode: 'login' }, meta: { public: true } },
   { path: '/signup', name: 'signup', component: Login, props: { mode: 'signup' }, meta: { public: true } },
   { path: '/forgot-password', name: 'forgot-password', component: ForgotPassword, meta: { public: true } },

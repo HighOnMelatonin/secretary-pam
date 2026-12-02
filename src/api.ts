@@ -7,6 +7,7 @@
 // user took says which (X-Pam-Action), for history and usage_counts (README, "Usage"). The stores
 // name the action, since they know whether a save makes a task or changes one; a request the app
 // sends on its own is named 'auto', so it isn't counted.
+import type { Analytics, AnalyticsQuery } from '@/types/analytics'
 import type { GoogleAccount, SyncResult } from '@/types/google'
 import type { Changes, ProjectSave, TaskAction, TaskPatchSave, TaskSave } from '@/types/operations'
 import type { Project } from '@/types/project'
@@ -168,6 +169,12 @@ export const google = {
 export const settings = {
   get: () => request<UserSettings>('settings'),
   save: (value: UserSettings) => request<UserSettings>('settings', sendJson('PUT', value), 'settings_save'),
+}
+
+// The analytics view's three metrics over the range, in the browser's time zone (worker/analytics.ts)
+export function analytics({ from, to, tz, projectId }: AnalyticsQuery) {
+  const params = new URLSearchParams({ from, to, tz, ...(projectId ? { projectId } : {}) })
+  return request<Analytics>(`analytics?${params}`)
 }
 
 // The Telegram companion bot: whether a chat is linked, a code to link one, and the morning brief
