@@ -3,7 +3,8 @@
 // reasons and the brief are the shared functions' own sentences (src/types/priority.ts and
 // forecast.ts), never worded here.
 import { carriedLabel } from '../../src/types/errand'
-import { PACE_LABELS, type ErrandItem, type Forecast, type PlanItem } from '../../src/types/forecast'
+import { PACE_LABELS, passedText, type ErrandItem, type Forecast, type PlanItem } from '../../src/types/forecast'
+import { joinSentences, type Sentence } from '../../src/types/sentence'
 import {
   TASK_GROUP_LABELS,
   visibleTasks,
@@ -266,14 +267,29 @@ function withErrandsButton(message: OutgoingMessage, forecast: Forecast): Outgoi
 // The morning brief: the forecast's brief, how many urgent tasks it leaves out, then the top two
 // tasks with their buttons. A single line when there's nothing to start. With an Errands button
 // when there are errands today; each carried-over errand follows as a message of its own
-// (carriedErrandMessage).
+// (carriedErrandMessage). Each project whose delivery date has passed gets a line of its own after
+// the brief, with a button to its page, where it can be given a new date; the bot asks for none.
 export function briefMessage(origin: string, priorities: Priorities, forecast: Forecast): OutgoingMessage {
+  const isPassed = (part: Sentence) => part.code === 'project_passed'
+  const passed = forecast.brief.parts.filter(isPassed)
+  const passedLines = passed.map((p) => p.text)
+  const passedRows: InlineButton[][] = passed.map((p) => [
+    { text: `Open "${p.params.project}" in Pam`, url: appUrl(origin, projectRoute(p.params.projectId as string)) },
+  ])
   const tasks = visibleTasks(priorities)
-  if (tasks.length === 0) return withErrandsButton(nothingToStart(priorities), forecast)
+  if (tasks.length === 0) {
+    const nothing = nothingToStart(priorities)
+    if (passed.length === 0) return withErrandsButton(nothing, forecast)
+    return withErrandsButton({ text: [nothing.text, ...passedLines].join('\n'), buttons: passedRows }, forecast)
+  }
   const { shown, lines, buttons } = taskList(origin, tasks, 0)
   const notShown = notShownLine(priorities, shown)
+  const brief = joinSentences(forecast.brief.parts.filter((part) => !isPassed(part)))
   return withErrandsButton(
-    { text: [forecast.brief.text, ...(notShown ? [notShown] : []), 'Start with:', ...lines].join('\n'), buttons },
+    {
+      text: [brief, ...passedLines, ...(notShown ? [notShown] : []), 'Start with:', ...lines].join('\n'),
+      buttons: [...passedRows, ...buttons],
+    },
     forecast,
   )
 }
@@ -541,9 +557,12 @@ export function offTrackMessage(origin: string, projects: OffTrackProject[]): Ou
     return { text: 'Every project with a delivery date is on pace.', buttons: [[openPam(origin)]] }
   }
   const lines = projects.map((p, i) => ({
-    text: `${i + 1}. ${p.name}: ${
-      p.pace === null ? "doesn't finish in the forecast" : `${PACE_LABELS[p.pace]}, projected ${dateText(p.finish!)}`
-    }, delivery ${dateText(p.deliveryDate)}.`,
+    text:
+      p.pace === 'passed'
+        ? `${i + 1}. ${passedText(p.name, p.days, p.openTasks)}.`
+        : `${i + 1}. ${p.name}: ${
+            p.pace === null ? "doesn't finish in the forecast" : `${PACE_LABELS[p.pace]}, projected ${dateText(p.finish!)}`
+          }, delivery ${dateText(p.deliveryDate)}.`,
     item: true,
   }))
   const head = `${plural(projects.length, 'project is', 'projects are')} off track:`

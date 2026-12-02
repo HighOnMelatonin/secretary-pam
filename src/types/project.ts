@@ -50,6 +50,11 @@ export function isCompleted(project: Project, tasks: Task[]) {
   return total > 0 && completed === total
 }
 
+// Whether the delivery date (YYYY-MM-DD) is before `today` with work left. A completed project
+// is never overdue; one with no tasks is, since nothing shows it was delivered.
+export const isOverdue = (project: Project, tasks: Task[], today: string) =>
+  project.deliveryDate !== null && project.deliveryDate < today && !isCompleted(project, tasks)
+
 // The tasks no project lists, live or archived: unfinished first, then soonest due, with
 // undated ones last
 export function unassignedTasks(tasks: Task[], projects: Project[]): Task[] {

@@ -4,7 +4,7 @@
 // two here, so items are always asked for by date range, the one way Google can be queried.
 // Every date is a local YYYY-MM-DD, as elsewhere in the app.
 import { errandDay, isErrand } from './errand'
-import { isArchived, type Project } from './project'
+import { isArchived, isCompleted, type Project } from './project'
 import { ARCHIVE_TAG_ID, isHexColor, NO_TAG, type Tag } from './tag'
 import type { Task } from './task'
 import { addDays } from './upcoming'
@@ -125,7 +125,7 @@ export function withinDay(a: CalendarItem, b: CalendarItem) {
   return a.title.localeCompare(b.title)
 }
 
-// Past its date. Completed tasks and archived projects never become items, so anything past is
+// Past its date. Completed tasks and archived or completed projects never become items, so anything past is
 // still to be done, as on a project's timeline.
 export const isOverdue = (item: CalendarItem, today: string) => finalDateOf(item) < today
 
@@ -227,7 +227,8 @@ export function calendarItems(tasks: Task[], projects: Project[], from: string, 
   return [
     ...tasks.flatMap((t) => taskToItems(t, context)),
     ...tasks.flatMap((t) => errandToItems(t, today)),
-    ...projects.flatMap((p) => projectToItems(p, context)),
+    // A completed project is hidden like a completed task
+    ...projects.filter((p) => !isCompleted(p, tasks)).flatMap((p) => projectToItems(p, context)),
   ]
     .filter((item) => item.date <= to && finalDateOf(item) >= from)
     .sort((a, b) => a.date.localeCompare(b.date) || withinDay(a, b))

@@ -306,9 +306,56 @@ describe('tiers and reasons', () => {
     const scored = one(task('a'), [p])
     expect(scored.tier).toBe(1)
     expect(scored.reason).toEqual({
+      code: 'delivery_passed',
+      params: { projectId: 'p', project: 'Project p', days: 3 },
+      text: '"Project p" delivery date passed 3 days ago',
+    })
+  })
+
+  it('says there is no time left when the project delivers today, a day with no hours', () => {
+    const SAT = '2026-11-21'
+    const p = project('p', { deliveryDate: SAT, taskIds: ['a'] })
+    const scored = scoredIn(run([task('a')], [p], {}, SAT), 'a')
+    expect(scored.tier).toBe(1)
+    expect(scored.reason).toEqual({
       code: 'no_time_left',
       params: { projectId: 'p', project: 'Project p' },
       text: 'No working time left before "Project p" delivers',
+    })
+  })
+
+  describe('a project whose delivery date has passed', () => {
+    const LAST_WEEK = '2026-11-09'
+
+    it('keeps its undated tasks in Do now, saying when the date passed', () => {
+      const p = project('p', { deliveryDate: LAST_WEEK, taskIds: ['a', 'own'] })
+      const result = run([task('a'), task('own', { dueDate: '2026-11-12' })], [p])
+      const scored = scoredIn(result, 'a')
+      expect(scored).toMatchObject({ tier: 1, category: 'do_now', effectiveDeadline: LAST_WEEK, deadlineSource: 'project' })
+      expect(scored.reason).toEqual({
+        code: 'delivery_passed',
+        params: { projectId: 'p', project: 'Project p', days: 7 },
+        text: '"Project p" delivery date passed 7 days ago',
+      })
+      // R is capped at 1, as with no time left, so nothing is Infinity or NaN
+      expect(scored.factors.R).toBe(1)
+      for (const value of [scored.score, scored.factors.own, scored.factors.base]) expect(Number.isFinite(value)).toBe(true)
+      // A task with its own past due date is overdue as before
+      expect(scoredIn(result, 'own')).toMatchObject({ tier: 0, reason: { code: 'overdue' } })
+    })
+
+    it('says yesterday for one day', () => {
+      const p = project('p', { deliveryDate: '2026-11-15', taskIds: ['a'] })
+      expect(one(task('a'), [p]).reason).toMatchObject({ code: 'delivery_passed', params: { days: 1 }, text: '"Project p" delivery date passed yesterday' })
+    })
+
+    it('gives a task that blocks one of its tasks the same tier, with the blocker wording', () => {
+      const p = project('p', { deliveryDate: LAST_WEEK, taskIds: ['b'] })
+      const result = run([task('a', { relations: blocks('b') }), task('b')], [p])
+      expect(scoredIn(result, 'a')).toMatchObject({
+        tier: 1,
+        reason: { code: 'goes_critical', params: { taskId: 'b', task: 'Task b' }, text: '"Task b" is already critical, and waits on this' },
+      })
     })
   })
 

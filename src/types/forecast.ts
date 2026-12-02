@@ -10,7 +10,7 @@ import { prioritise, round4, type Priorities } from './priority'
 import { isArchived, type Project } from './project'
 import { blockEdges } from './rules'
 import { joinSentences, type Sentence } from './sentence'
-import { capacityBetween, capacityOn, workingDaysBetween, type UserSettings } from './settings'
+import { capacityBetween, capacityOn, daysBetween, workingDaysBetween, type UserSettings } from './settings'
 import { errandDays, errandHours } from './errand'
 import type { Task } from './task'
 import { addDays } from './upcoming'
@@ -20,9 +20,17 @@ export const FORECAST_DAYS = 14
 // The longest the walk goes on before giving up on tasks it can't finish, in days
 export const MAX_FORECAST_DAYS = 5 * 366
 
-export const PACES = ['on_pace', 'tight', 'behind'] as const
+// From least to most off track, so the pace sort puts the last first. 'passed' is a delivery date
+// before today with open work left: told apart from 'behind', which is only late on the forecast,
+// because the fix is a new date, not more hours.
+export const PACES = ['on_pace', 'tight', 'behind', 'passed'] as const
 export type Pace = (typeof PACES)[number]
-export const PACE_LABELS: Record<Pace, string> = { on_pace: 'On pace', tight: 'Tight', behind: 'Behind' }
+export const PACE_LABELS: Record<Pace, string> = {
+  on_pace: 'On pace',
+  tight: 'Tight',
+  behind: 'Behind',
+  passed: 'Delivery date passed',
+}
 // Working days left between a project's projected finish and its delivery date, at most, for it to
 // count as tight; one more is on pace
 export const TIGHT_WORKING_DAYS = 1
@@ -46,8 +54,11 @@ export interface ProjectForecast {
   // Working days after the finish, up to and including the delivery date; negative when it
   // finishes that many working days late. Null without both dates.
   workingDaysLeft: number | null
-  pace: Pace | null // null without a delivery date or open work
-  // e.g. '"Thesis" is tight: it should finish 2026-11-19, 1 working day before delivery.'
+  // null without a delivery date or open work; 'passed' with a delivery date before today, even
+  // when the forecast never finishes it
+  pace: Pace | null
+  // e.g. '"Thesis" is tight: it should finish 2026-11-19, 1 working day before delivery.', or for
+  // 'passed', '"Thesis" delivery date passed 3 days ago, 2 tasks open: it should finish 2026-12-04.'
   paceReason: Sentence | null
 }
 
@@ -188,7 +199,10 @@ export function forecast(
         : done! > p.deliveryDate!
           ? -workingDaysBetween(capacity, p.deliveryDate!, done!)
           : workingDaysBetween(capacity, done!, p.deliveryDate!)
-      const pace = both ? paceOf(capacity, done!, p.deliveryDate!) : null
+      // A passed date wins over the forecast's pace, and over it never finishing, since the date
+      // has to move whatever the plan says
+      const passed = p.deliveryDate !== null && p.deliveryDate < today && own.length > 0
+      const pace = passed ? 'passed' : both ? paceOf(capacity, done!, p.deliveryDate!) : null
       return {
         projectId: p.id,
         name: p.name,
@@ -197,7 +211,11 @@ export function forecast(
         finish: done,
         workingDaysLeft,
         pace,
-        paceReason: pace ? paceSentence(p, pace, done!, workingDaysLeft!) : null,
+        paceReason: passed
+          ? passedSentence(p, daysBetween(p.deliveryDate!, today), own.length, done)
+          : pace
+            ? paceSentence(p, pace as Exclude<Pace, 'passed'>, done!, workingDaysLeft!)
+            : null,
       }
     })
 
@@ -252,7 +270,7 @@ export function forecast(
 }
 
 // e.g. '"Thesis" is tight: it should finish 2026-11-19, 1 working day before delivery.'
-function paceSentence(project: Project, pace: Pace, finish: string, workingDaysLeft: number): Sentence {
+function paceSentence(project: Project, pace: Exclude<Pace, 'passed'>, finish: string, workingDaysLeft: number): Sentence {
   const days = Math.abs(workingDaysLeft)
   const when =
     workingDaysLeft === 0
@@ -264,6 +282,49 @@ function paceSentence(project: Project, pace: Pace, finish: string, workingDaysL
     params: { projectId: project.id, project: project.name, pace, finish, deliveryDate: project.deliveryDate, workingDaysLeft },
     text: `"${project.name}" is ${label}: it should finish ${when}.`,
   }
+}
+
+// e.g. '"Thesis" delivery date passed 3 days ago, 2 tasks open', in calendar days as the
+// delivery_passed reason counts them. The brief, the pace badge and the bot's /offtrack all say it
+// this way.
+export function passedText(name: string, days: number, openTasks: number): string {
+  const when = days === 1 ? 'yesterday' : `${days} days ago`
+  return `"${name}" delivery date passed ${when}, ${openTasks} ${openTasks === 1 ? 'task' : 'tasks'} open`
+}
+
+// The pace reason for a passed project, with its projected finish, which is still worked out
+function passedSentence(project: Project, days: number, openTasks: number, finish: string | null): Sentence {
+  return {
+    code: 'pace',
+    params: { projectId: project.id, project: project.name, pace: 'passed', finish, deliveryDate: project.deliveryDate, days, openTasks },
+    text: `${passedText(project.name, days, openTasks)}: ${finish ? `it should finish ${finish}` : "the forecast doesn't finish it"}.`,
+  }
+}
+
+export interface PassedProject {
+  projectId: string
+  name: string
+  deliveryDate: string
+  days: number // calendar days since the delivery date
+  openTasks: number
+}
+
+// The projects whose delivery date has passed, in the forecast's order, with the counts their pace
+// reason was made from
+export function passedProjects(projects: ProjectForecast[]): PassedProject[] {
+  return projects.flatMap((p) =>
+    p.pace === 'passed'
+      ? [
+          {
+            projectId: p.projectId,
+            name: p.name,
+            deliveryDate: p.deliveryDate!,
+            days: p.paceReason!.params.days as number,
+            openTasks: p.paceReason!.params.openTasks as number,
+          },
+        ]
+      : [],
+  )
 }
 
 // The brief
@@ -298,6 +359,15 @@ function briefOf(f: Omit<Forecast, 'brief'>): Forecast['brief'] {
       'today_plan',
       { tasks: count, hours: round4(planned), capacityHours: day.capacityHours, ...(errands > 0 ? { errandHours: errands } : {}) },
       `Today: ${count} ${count === 1 ? 'task' : 'tasks'}, ${hoursText(planned)} of ${hoursText(day.capacityHours)}${andErrands}.`,
+    )
+  }
+
+  // One sentence each, since each needs its own new date; a passed project isn't also called behind
+  for (const p of passedProjects(f.projects)) {
+    say(
+      'project_passed',
+      { projectId: p.projectId, project: p.name, days: p.days, openTasks: p.openTasks },
+      `${passedText(p.name, p.days, p.openTasks)}.`,
     )
   }
 

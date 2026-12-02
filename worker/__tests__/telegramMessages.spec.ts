@@ -212,6 +212,31 @@ describe('briefMessage', () => {
     expect(message.buttons![0]![1]).toEqual({ text: '1 Not today', callback_data: `nt:${fits}` })
   })
 
+  describe('with a project whose delivery date has passed', () => {
+    const passed = (taskIds: string[]) => ({ ...createEmptyProject(), id: 'p 1', name: 'Thesis', deliveryDate: '2026-11-13', taskIds })
+    const briefWith = (tasks: Task[], projects: Project[]) => {
+      const priorities = prioritise(tasks, projects, DEFAULT_SETTINGS, today)
+      const result = forecast(tasks, projects, DEFAULT_SETTINGS, today, priorities)
+      return { result, message: briefMessage(ORIGIN, priorities, result) }
+    }
+
+    it('gives it a line of its own after the brief, with a button to its page', () => {
+      const { result, message } = briefWith([task('a'), task('b')], [passed(['a', 'b'])])
+      const lines = message.text.split('\n')
+      expect(lines[0]).toBe(result.brief.parts.filter((p) => p.code !== 'project_passed').map((p) => p.text).join(' '))
+      expect(lines[0]).not.toContain('delivery date passed')
+      expect(lines[1]).toBe('"Thesis" delivery date passed 3 days ago, 2 tasks open.')
+      expect(lines[2]).toBe('Start with:')
+      expect(message.buttons![0]).toEqual([{ text: 'Open "Thesis" in Pam', url: 'https://pam.example/projects/p%201' }])
+    })
+
+    it('says nothing of it once its tasks are done', () => {
+      const { message } = briefWith([task('a', { completed: true }), task('b')], [passed(['a'])])
+      expect(message.text).not.toContain('delivery date passed')
+      expect(message.buttons!.flat().map((b) => b.text)).not.toContain('Open "Thesis" in Pam')
+    })
+  })
+
   it('is one short line when there is nothing to start', () => {
     expect(briefOf([]).message).toEqual({ text: 'No open tasks today.' })
     expect(briefOf([task('done', { completed: true })]).message).toEqual({ text: 'No open tasks today.' })
@@ -567,6 +592,22 @@ describe('the lookups', () => {
         text: '1 project is off track:\n1. Thesis: Behind, projected 2026-11-23 (Monday), delivery 2026-11-20 (Friday).',
         buttons: [[{ text: 'Open Pam', url: 'https://pam.example/projects/Thesis' }]],
       })
+    })
+
+    it('lists projects whose delivery date has passed first, as the brief words them, and not once their tasks are done', () => {
+      const tasks = [task('a', { effortMinutes: 48 * 60 }), task('b')]
+      const projects = [
+        project('Website', { deliveryDate: '2026-11-20', taskIds: ['a'] }),
+        project('Thesis', { deliveryDate: '2026-11-15', taskIds: ['b'] }),
+      ]
+      expect(offTrackMessage(ORIGIN, offTrackProjects(forecastOf(tasks, projects))).text.split('\n')).toEqual([
+        '2 projects are off track:',
+        '1. "Thesis" delivery date passed yesterday, 1 task open.',
+        // Thesis's task is in Do now, so it goes first and pushes Website to Tuesday
+        '2. Website: Behind, projected 2026-11-24 (Tuesday), delivery 2026-11-20 (Friday).',
+      ])
+      const done = [task('a', { effortMinutes: 4 * 60 }), task('b', { completed: true })]
+      expect(offTrackMessage(ORIGIN, offTrackProjects(forecastOf(done, projects))).text).toBe('Every project with a delivery date is on pace.')
     })
 
     it("says when a project doesn't finish, links to the dashboard for several, and says when all are on pace", () => {

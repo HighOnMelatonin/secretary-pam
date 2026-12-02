@@ -121,12 +121,24 @@ const editor = ref<Editor>(null)
 const route = useRoute()
 const router = useRouter()
 
+// A project for the next edit-project form to open with instead of the saved one: a new delivery
+// date from the Delivery date passed flag that the Worker refused for clashing with a task, so the
+// form shows the clash and its fixes. Used once.
+let prefilledProject: Project | null = null
+
+function onDeliveryClash(project: Project) {
+  prefilledProject = project
+  open({ name: 'edit-project', params: { id: project.id } })
+}
+
 function editorForRoute(): Editor {
   switch (route.name) {
     case 'new-project':
       return { kind: 'project' }
     case 'edit-project': {
-      const project = projects.value.find((p) => p.id === route.params.id)
+      const given = prefilledProject?.id === route.params.id ? prefilledProject : null
+      prefilledProject = null
+      const project = given ?? projects.value.find((p) => p.id === route.params.id)
       return project ? { kind: 'project', project } : null
     }
     case 'new-task':
@@ -376,7 +388,9 @@ async function onToggleTask(task: Task) {
       :project="page.project"
       :tasks="tasks"
       :tags="tagsOf(page.project)"
+      :pace="paceOf(page.project)"
       @edit="open({ name: 'edit-project', params: { id: $event.id } })"
+      @delivery-clash="onDeliveryClash"
       @edit-task="open({ name: 'edit-task', params: { id: $event.id } })"
       @toggle-task="onToggleTask"
     />
@@ -459,6 +473,7 @@ async function onToggleTask(task: Task) {
             :expanded="expandedIds.has(project.id)"
             @update:expanded="setExpanded(project.id, $event)"
             @edit="open({ name: 'edit-project', params: { id: $event.id } })"
+            @delivery-clash="onDeliveryClash"
             @edit-task="open({ name: 'edit-task', params: { id: $event.id } })"
             @toggle-task="onToggleTask"
           />

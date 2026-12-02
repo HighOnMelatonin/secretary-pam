@@ -3,7 +3,7 @@
 // Pure functions over plain data only: no Vue, no browser APIs, no clock and relative imports
 // only, since worker/ imports this file too. They take what prioritise() and forecast() return, so
 // they never work anything out differently from them, and the result is plain JSON.
-import type { Forecast, Pace } from './forecast'
+import { passedProjects, type Forecast, type PassedProject } from './forecast'
 import { CATEGORIES, CATEGORY_LABELS, round4, type Category, type HiddenBecause, type Priorities, type ScoredTask } from './priority'
 import { isArchived, resolveTasks, type Project } from './project'
 import type { Task } from './task'
@@ -129,24 +129,29 @@ export function lateTasks(forecast: Forecast): LateTask[] {
 
 // Projects off track
 
-export interface OffTrackProject {
-  projectId: string
-  name: string
-  pace: Exclude<Pace, 'on_pace'> | null // null when the forecast never finishes its open work
-  finish: string | null
-  deliveryDate: string
-}
+export type OffTrackProject =
+  | {
+      projectId: string
+      name: string
+      pace: 'tight' | 'behind' | null // null when the forecast never finishes its open work
+      finish: string | null
+      deliveryDate: string
+    }
+  // Said as the brief says it, so it carries the counts instead of the finish
+  | ({ pace: 'passed' } & PassedProject)
 
-// The live projects that are tight or behind, and those with a delivery date and open work that
-// the forecast never finishes, in the order the forecast has them. Projects with no delivery date
-// or no open work have no pace, and are left out.
+// The live projects whose delivery date has passed, then those that are tight or behind and those
+// with a delivery date and open work that the forecast never finishes, each in the order the
+// forecast has them. Projects with no delivery date or no open work have no pace, and are left out.
 export function offTrackProjects(forecast: Forecast): OffTrackProject[] {
-  return forecast.projects.flatMap((p) => {
-    if (p.deliveryDate === null) return []
+  const passed = passedProjects(forecast.projects).map((p) => ({ pace: 'passed' as const, ...p }))
+  const late = forecast.projects.flatMap((p) => {
+    if (p.deliveryDate === null || p.pace === 'passed') return []
     const neverFinishes = p.finish === null && p.openHours > 0
     if (p.pace !== 'tight' && p.pace !== 'behind' && !neverFinishes) return []
     return [{ projectId: p.projectId, name: p.name, pace: neverFinishes ? null : (p.pace as 'tight' | 'behind'), finish: p.finish, deliveryDate: p.deliveryDate }]
   })
+  return [...passed, ...late]
 }
 
 // Quick wins

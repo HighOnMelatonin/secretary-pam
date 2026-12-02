@@ -2,12 +2,14 @@
 // Dashboard tile for one project. Clicking it expands a preview of the project's timeline, tasks
 // and links; each task links to its own page, has an Edit button, and its check mark marks it done
 // or not done. At the top, View more opens the project's page and Edit opens the project form.
-// A live project with a delivery date and open work has a pace badge from the forecast.
+// A live project with a delivery date and open work has a pace badge from the forecast; one whose
+// delivery date has passed has the Delivery date passed flag with New date… and Clear date.
 import { computed } from 'vue'
+import DeliveryPassed from './deliveryPassed.vue'
 import ProjectTimeline from './projectTimeline.vue'
 import TaskRow from './taskRow.vue'
 import { PACE_LABELS, type ProjectForecast } from '@/types/forecast'
-import { completionStatus, resolveTasks, type Project } from '@/types/project'
+import { completionStatus, isOverdue as isProjectOverdue, resolveTasks, type Project } from '@/types/project'
 import { safeHref } from '@/types/limits'
 import { tagStyle, type Tag } from '@/types/tag'
 import type { Task } from '@/types/task'
@@ -23,6 +25,7 @@ defineEmits<{
   edit: [project: Project]
   editTask: [task: Task]
   toggleTask: [task: Task]
+  deliveryClash: [project: Project] // a new delivery date clashed; open the form with it
 }>()
 
 // v-model:expanded lets the dashboard open or close every tile at once; without it the
@@ -30,8 +33,8 @@ defineEmits<{
 const expanded = defineModel<boolean>('expanded', { default: false })
 
 const today = new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in local time
-const isOverdue = (date: string | null) => date !== null && date < today
-
+const isOverdue = computed(() => isProjectOverdue(props.project, props.tasks, today))
+const isPassed = computed(() => props.pace?.pace === 'passed')
 
 const projectTasks = computed(() => resolveTasks(props.project, props.tasks))
 const status = computed(() => completionStatus(props.project, props.tasks))
@@ -98,8 +101,15 @@ function onTileClick(event: MouseEvent) {
     <div class="meta">
       <span v-for="tag in tags" :key="tag.id" class="tag project-tag" :style="tagStyle(tag)">{{ tag.name }}</span>
       <span class="tag" :class="`priority-${project.priority}`">{{ project.priority }}</span>
-      <span v-if="isOverdue(project.deliveryDate)" class="tag overdue">overdue</span>
-      <span v-if="pace?.pace" class="tag pace" :class="`pace-${pace.pace}`" :title="pace.paceReason?.text">
+      <!-- A passed delivery date with open work says so with its fixes, in place of overdue -->
+      <DeliveryPassed
+        v-if="isPassed"
+        :project="project"
+        :reason="pace!.paceReason"
+        @clash="$emit('deliveryClash', $event)"
+      />
+      <span v-else-if="isOverdue" class="tag overdue">overdue</span>
+      <span v-if="pace?.pace && !isPassed" class="tag pace" :class="`pace-${pace.pace}`" :title="pace.paceReason?.text">
         {{ PACE_LABELS[pace.pace] }}<span class="sr-only"> ({{ pace.paceReason?.text }})</span>
       </span>
       <small>Due {{ project.deliveryDate ?? 'whenever' }}</small>
