@@ -655,7 +655,7 @@ Built so far, oldest first. [Features](#features) describes each in full.
 
 - **Foundations** (October 2026): the Vue app on one Cloudflare Worker with a D1 database, deployed from Git, with unit, integration and end-to-end tests. Projects and tasks with priorities, due and delivery dates, and relations between tasks.
 - **Organising projects**: tags, the taskbar, sorting and filtering the project list, editing tasks from a project.
-- **Seeing progress**: the project timeline, project and task pages, **Expand all**, ticking tasks off without opening a form, the Archive tag for completed projects, and the **Upcoming tasks** section.
+- **Seeing progress**: the project list on the dashboard, with completed projects in a collapsible archived section, the project timeline, project and task pages, **Expand all**, ticking tasks off without opening a form, the Archive tag for completed projects, and the **Upcoming tasks** section.
 - **Scheduling rules**: a task can't be due after a project's delivery date. Since then the Worker enforces this along with membership and archiving, using planners in `src/types/operations.ts` that it shares with the test fake. Each save is one request and one transaction.
 - **Accounts and security**: email and password accounts, each with its own data (data from before accounts moved to the first account to sign up), and bound parameters for every query.
 - **Calendar and lookup**: the month calendar, task lookup in the header, the **Unassigned** section, and tag colours of your own choosing.
@@ -663,6 +663,8 @@ Built so far, oldest first. [Features](#features) describes each in full.
 - **Google Calendar import**: events become tasks, one way, synced from the taskbar or under **Unassigned**.
 - **Change tracking**: every save logs what it changed to `task_events`, ready for analytics (see [Change tracking](#change-tracking)).
 - **November 2026**: bigger check marks, hiding completed unassigned tasks, deleting a task without completing it, password reset by email, and **Import**, which reads a JSON export back into a project and asks which version to keep of each duplicate task.
+- **Prioritisation and workload forecast** ([docs/priority-algorithm.md](docs/priority-algorithm.md)): estimates, start dates and pinned dates; refusing blocking loops; the scoring (`prioritise` in `src/types/priority.ts`); the Suggested view of Upcoming with quick actions; the settings page with presets; the workload forecast with project pace badges; and the API for a voice front-end.
+- **Telegram companion bot** ([docs/telegram-bot.md](docs/telegram-bot.md)), for messages from Pam: linking a chat from the settings page, the morning brief, the buttons and commands, adding tasks from the chat, and the lookups (`/tasks`, `/late`, `/offtrack`, `/quickwins`).
 - **Errands and the Today list**: personal to-dos in no project, which roll over, can repeat and have checklists, on the **Today** view of Upcoming, the calendar and in the Telegram bot, kept out of the ranking and taken out of each day's hours first in the forecast (see [Errands](#errands)).
 
 ### Planned
@@ -670,15 +672,11 @@ Built so far, oldest first. [Features](#features) describes each in full.
 Not built yet:
 
 - Task list view
-- Project list view, including completed projects
-- Messages
 - More settings and a profile (the calendar's week start would move to the settings page from the browser's storage), including changing your password while signed in
 - **Rescheduling from the calendar**: drag a chip to another day on wide screens; on phones (where drag and drop doesn't work) tap it, then **Move to…** with a date picker. Dragging a task from **No due date** onto a day gives it that date. Saves through `taskList.saveTask` or `projectList.saveProject`, showing the move straight away and undoing it if the save fails. Items already carry `editable` (false for now) to decide what can be moved. A move that clashes with a delivery date comes back from the Worker as a `409`, and should offer the same clash fixes the forms do.
 - **Google Calendar, both ways**: events are imported as tasks one way (see [Google Calendar](#google-calendar)). Still to do: send changes made in Pam back to Google, using the event's etag and update time to detect conflicting edits, and show events on the calendar without making them tasks, through a third adapter beside `taskToItems` and `projectToItems` in `src/types/calendar.ts`. That adapter already asks for items by date range (as Google's API does), keeps a loading and error state per source, places timed events after all-day ones, and has room for time zones and Google's exclusive end dates on all-day events. Syncing on a schedule (a Cron Trigger) rather than by button would also fit here.
 - **Logo**: a logo for Pam, to make it look the part.
-- **Prioritisation and workload forecast**, in stages ([docs/priority-algorithm.md](docs/priority-algorithm.md)). Built in five stages: estimates, start dates and pinned dates; refusing blocking loops; the scoring (`prioritise` in `src/types/priority.ts`); the Suggested view of Upcoming with quick actions; the settings page with presets; the workload forecast with project pace badges; and the API for a voice front-end. Still to do: the voice front-end itself (see the LLM layer below).
-- **Telegram companion bot**, in stages ([docs/telegram-bot.md](docs/telegram-bot.md)): linking a chat from the settings page, the morning brief, the buttons and commands, adding tasks from the chat, and the lookups (`/tasks`, `/late`, `/offtrack`, `/quickwins`) are built.
-- **LLM layer**: summarise what needs doing, quickly pick out the high priority tasks, and explain how tasks relate to each other.
+- **LLM layer**: summarise what needs doing, quickly pick out the high priority tasks, and explain how tasks relate to each other. This includes the voice front-end, whose API is already built (see [For a voice front-end](#for-a-voice-front-end)).
 - **Android app**: Pam on Android, for home screen widgets and notifications.
 - **Data analytics**: track how Pam is used over time: the rate tasks and projects are created, the rate tasks are completed, and the number of tasks per project. The data is already being logged ([Change tracking](#change-tracking)), and `isPlanned` can tell planned tasks from ones added later. What's left is a view that reads the log through `GET /api/events`.
 - **Fuller export and import**: exports leave out relations, tags and links, so an import can't bring them back. Adding them would mean a new export `version`, which Import already checks for.
