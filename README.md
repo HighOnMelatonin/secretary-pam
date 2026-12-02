@@ -40,7 +40,7 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
 
 ## Features
 
-- **Accounts**: sign in at `/login`, or create an account at `/signup` with an email and a password of at least 8 characters. Each account has its own projects, tasks and tags, and starts with the example tags. The menu button (☰) in the header's top-right corner shows who is signed in, with links to **Settings**, a **Theme** switch between dark and light (remembered in this browser), and **Sign out**. Opening any page while signed out goes to the sign-in page first, then on to that page. **Forgot your password?** on the sign-in page emails a link for choosing a new one (see [Password reset](#password-reset)).
+- **Accounts**: sign in at `/login`, or create an account at `/signup` with an email and a password of at least 8 characters. Each account has its own projects, tasks and tags, and starts with the example tags. The menu button (☰) in the header's top-right corner shows who is signed in, with links to **Analytics** and **Settings**, a **Theme** switch between dark and light (remembered in this browser), and **Sign out**. Opening any page while signed out goes to the sign-in page first, then on to that page. **Forgot your password?** on the sign-in page emails a link for choosing a new one (see [Password reset](#password-reset)).
 - **Dashboard** of live projects, with **archived projects** in a collapsible section below. When a project's last task is done, it gets the built-in **Archive** tag and moves to that section. Remove the tag in the project's form to bring it back; it stays live until its tasks go from not all done to all done again. Below the projects, **Unassigned** lists every task that isn't in any project, apart from errands, which are on the Today list (unfinished first, soonest due), each with its check mark, priority, due date and **Edit** button, and its name linking to its page. **Hide done** next to its heading hides the completed ones (and **Show N done** brings them back); this browser remembers the choice.
 - **Sort** the projects by delivery date, urgency (most or least urgent first) or % complete, and **filter** them by tag and urgency. The choices are remembered in the browser.
 - **Project tiles** show the project's tags, priority, due date, an overdue tag and task progress. Click a tile to expand a preview of its timeline, tasks and reference links, with an **Edit** button on each task. Click a task's check mark to mark it done or not done. Each task's name links to its page, and **View more** opens the project's page. **Expand all** above the list opens every tile at once (and **Collapse all** closes them), and open tiles stay open after a visit to a project's page.
@@ -75,6 +75,7 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
   - **Seven days:** each day's hours planned, errands included, out of the hours there are. A day is marked **over** (coral) when more work is due by its end than there's time for from today.
   - **Project tiles** get a pace badge: **On pace** (2 or more working days to spare), **Tight** (finishing on the delivery day or the working day before) or **Behind** (finishing after it). Hover over it for the projected finish. Projects with no delivery date get none.
   - Nothing is stored: it's worked out again from the current tasks whenever they change.
+- **Analytics** (`/analytics`, in the header's menu): how many project tasks you tick off each week, how many you finish by their due date, and how often due dates and delivery dates are moved later, over the last 4, 12 or 26 weeks, for all projects or one (archived ones included). Each has a headline number, a small weekly chart and a table by project. See [Analytics](#analytics).
 - **Settings** (`/settings`, linked beside the account in the header):
   - the hours for tasks on each weekday;
   - the **buffer** every estimate is multiplied by;
@@ -183,6 +184,8 @@ src/
     dashboard.vue     main page: loads data, lists projects, opens the forms
     listControls.vue  the sort menu and the tag and urgency filters
     tagFilter.vue     the tag filter's chips, shared by listControls and the calendar
+    analyticsView.vue the analytics view at /analytics: its range and project filters, the three metrics' headlines and tables
+    weeklyChart.vue   a small hand-written SVG bar chart of one number per week, with its numbers in a table
     calendarView.vue  the calendar at /calendar: its toolbar, the month in the URL, and the selected day on phones
     calendarGrid.vue  a month as a table of weeks, full or compact
     calendarDay.vue   one day of the grid (with data-date): its chips, or its dots in the compact grid
@@ -214,7 +217,7 @@ src/
                       and the sentence type every reason, brief and refusal uses (sentence.ts), what the
                       Telegram routes answer and their limits (telegram.ts), the bot's lookups over the
                       prioritisation and forecast (lookups.ts), and the clients and action names that history
-                      and usage counts use (usage.ts)
+                      and usage counts use (usage.ts), and what the analytics view shows (analytics.ts)
   api.ts              client for the Worker API, including signing in
   __tests__/          unit tests
 worker/
@@ -223,6 +226,7 @@ worker/
   email.ts            sending email through Cloudflare Email Service
   google.ts           the /api/google routes: connecting Google accounts and syncing their events into tasks
   events.ts           writing change tracking events, and the GET /api/events route
+  analytics.ts        the GET /api/analytics route: the analytics view's three metrics, mirroring queries in analytics/queries.sql
   history.ts          what writes do for history's triggers: the client a request came from, deletes
                       that log who made them, and deleting an account with its history
   usage.ts            counting the actions each account takes, and the POST /api/usage route
@@ -353,6 +357,7 @@ The reply lists every task and project the save changed, and `applyChanges` (`sr
 | `PUT /api/telegram` | Save `{ timeZone, briefMinutes, enabled }` for the linked chat, where `briefMinutes` is on the quarter hour (0, 15, … 1,425); returns the status (`400` if malformed, `409` with no chat linked) |
 | `DELETE /api/telegram` | Unlink the chat, telling it so; `204` |
 | `POST /api/telegram/webhook` | Where Telegram sends the bot's updates. No session: it needs the `X-Telegram-Bot-Api-Secret-Token` header to be `TELEGRAM_WEBHOOK_SECRET` (`401` otherwise), and answers `200` to everything else, even when an update can't be handled |
+| `GET /api/analytics?tz=&from=&to=&projectId=` | The analytics view's three metrics (`Analytics` in `src/types/analytics.ts`) over history: weekly series (weeks from Monday, every week in the range included) and per-project totals for tasks completed and reopened, deadlines met (tasks, and projects completed) and deadline extensions. `tz` is the browser's IANA time zone and is required; `from` and `to` are local `YYYY-MM-DD` dates, by default the last 12 weeks up to today, at most 731 days apart; `projectId` keeps one project. `400` if any is malformed. See [Analytics](#analytics) |
 | `POST /api/usage` | Count `{ action }`, an action that happens only in the browser (for now only `export`), as the signed-in account's; `204` (`400` for any other action). See [Usage](#usage) |
 | `GET /api/events?projectId=&since=` | The account's change tracking events (`LoggedEvent` in `src/types/events.ts`), oldest first. `projectId` keeps one project's events; `since` (a `YYYY-MM-DD` date or a UTC timestamp) keeps those at or after it. Both are optional (`400` if malformed) |
 
@@ -500,7 +505,7 @@ Migration `0014` recreated the `tasks` triggers with `kind`, `recurrence` and `n
 
 ### Saved queries
 
-`analytics/queries.sql` has one query for each of: tasks planned or added to a project later (scope creep), tasks completed and reopened per week, projects created, projects completed or archived by hand, deadline extensions, deadlines met, the full history of one task or project, actions by client, actions by local hour, and errands completed with how long they rolled over. The project metrics (scope creep, completion rate, deadline extensions and deadlines met) count project tasks only (`kind = 'task'`, which rows from before `0014` are), by the kind a task had at the moment counted. The errands query counts the errands ticked off each week and over all time, how many had rolled over, and by how many days on average: from the day each was planned for when it was ticked off, and from the day it was first planned for, since moving an errand on with **Today**, **Tomorrow** or **Pick date** resets the first. They only read. Run them against the live database from bash or Git Bash with
+`analytics/queries.sql` has one query for each of: tasks planned or added to a project later (scope creep), tasks completed and reopened per week, projects created, projects completed or archived by hand, deadline extensions, deadlines met, the full history of one task or project, actions by client, actions by local hour, and errands completed with how long they rolled over. Queries 2, 5 and 6 give a row for each local week and project (with **(no project)** for tasks in none), and the [analytics view](#analytics) counts by the same rules, so a change to one must be made to the other. The project metrics (scope creep, completion rate, deadline extensions and deadlines met) count project tasks only (`kind = 'task'`, which rows from before `0014` are), by the kind a task had at the moment counted. The errands query counts the errands ticked off each week and over all time, how many had rolled over, and by how many days on average: from the day each was planned for when it was ticked off, and from the day it was first planned for, since moving an errand on with **Today**, **Tomorrow** or **Pick date** resets the first. They only read. Run them against the live database from bash or Git Bash with
 
 ```sh
 pnpm exec wrangler d1 execute pam-data --remote --json --command "$(cat analytics/queries.sql)"
@@ -511,6 +516,20 @@ or from PowerShell with `pnpm exec wrangler d1 execute pam-data --remote --json 
 D1 can't bind parameters from the command line, so each query starts with the same settings line: the account's `email`, `local_offset` (`'+8 hours'`, Singapore), `planned_within_hours` (24), `archive_window_seconds` (10), `include_google_tasks` (0) and `audit_id`. Change it with find and replace so every query keeps the same values; a test checks they match. Every query leaves out baseline rows and, unless `include_google_tasks` is 1, tasks imported from Google Calendar. Times are moved to local time before they're compared with a date or put in a day, week (from Monday) or hour, since due and delivery dates are local dates and `at` is UTC.
 
 A project counts as completed when an Archive tag was added within `archive_window_seconds` of ticking off one of its tasks, since the app archives a project in the same save that completes its last task; any other Archive tag counts as put on hold or archived by hand. History doesn't record why a tag was added, so this is a heuristic.
+
+### Analytics
+
+The analytics view (`/analytics`) reads [history](#history) through `GET /api/analytics` (`worker/analytics.ts`), never `task_events`. It shows three numbers for the range and, if one is chosen, one project:
+
+- **Tasks done**: project tasks ticked off, and reopened (unticked), in the range. A task reopened and ticked off again counts twice as done and once as reopened.
+- **Deadlines met**: of the project tasks ticked off, the share done on or before their due date, comparing the local date it was ticked off with the due date. A task done at 23:59 on its due date is on time, and one done the next morning is late. Tasks with no due date are counted apart (**with no due date**) and left out of the share, not counted as on time. Below it, **Projects completed** judges each project completed in the range against the delivery date it had then. A project counts as completed when its last task is ticked off, as in query 4 (see [Saved queries](#saved-queries)).
+- **Deadline extensions**: each time a project task's due date or a project's delivery date moved later, with the days added. Setting a first date, clearing one and moving one earlier aren't extensions.
+
+**Left out of all three:** baseline rows (history's copy of the data as it was when history began, which isn't something that happened), tasks imported from Google Calendar, errands (tasks with `kind = 'errand'`, by the kind a task had at the moment counted) and start-date changes. Nothing from before history began (`0013`) can be counted, so a range that starts earlier says when history started.
+
+**Weeks and projects:** a change is put in the local day and week (from Monday) it happened in, using the browser's time zone, so a task ticked off at 23:30 on a Sunday counts in that week. A zone with daylight saving uses one offset for the whole range, the one at its end. A task counts for each project it was in at that moment, or under **(no project)**, so a task in two projects is in both rows of a table but only once in the headline and the weekly chart.
+
+**The SQL is mirrored in `analytics/queries.sql`.** The route counts by the same rules as queries 2 (tasks done), 6 (deadlines met) and 5 (extensions), with the settings bound as parameters rather than edited into the settings line. A change to a rule must be made in both places; `worker/__tests__/queries.spec.ts` checks the route and the queries agree on the same timeline. Reading the view is a `GET`, so it isn't counted in [usage](#usage).
 
 ### Changing the schema
 
@@ -638,7 +657,7 @@ There are three layers of tests:
 | Layer | Command | Where | What it covers |
 |---|---|---|---|
 | Unit | `pnpm test:unit` | `src/__tests__/` | Components, stores, models and the API client in a simulated browser (jsdom). `fetch` is replaced by an in-memory fake API (`fakeApi.ts`), so no server or database is needed. |
-| Integration | `pnpm test:integration` | `worker/__tests__/` | The Worker API inside the real Workers runtime, against a real D1 database built from `migrations/`. Covers signing up and in, sessions, keeping accounts' data apart, routing, saving and reading every field, tags, settings, estimates and start dates, blocking loops, migrations, validation, transactions, cascading deletes, the schema's constraints, change tracking, history and its sources, usage counts, and the saved queries in `analytics/queries.sql` on a seeded timeline. The Google Calendar import runs against a fake Google that stands in for `fetch` (`google.spec.ts`), and the Telegram bot against a fake Bot API (`telegram.spec.ts`, and `telegramErrands.spec.ts` for its errands); errands themselves are in `errands.spec.ts`; what the bot says is unit-tested in `telegramMessages.spec.ts`, and its lookups in `src/__tests__/lookups.spec.ts`. The database is emptied before every test. |
+| Integration | `pnpm test:integration` | `worker/__tests__/` | The Worker API inside the real Workers runtime, against a real D1 database built from `migrations/`. Covers signing up and in, sessions, keeping accounts' data apart, routing, saving and reading every field, tags, settings, estimates and start dates, blocking loops, migrations, validation, transactions, cascading deletes, the schema's constraints, change tracking, history and its sources, usage counts, the saved queries in `analytics/queries.sql` on a seeded timeline (and that `GET /api/analytics` agrees with them), and the analytics route on history made by real saves (`analytics.spec.ts`). The Google Calendar import runs against a fake Google that stands in for `fetch` (`google.spec.ts`), and the Telegram bot against a fake Bot API (`telegram.spec.ts`, and `telegramErrands.spec.ts` for its errands); errands themselves are in `errands.spec.ts`; what the bot says is unit-tested in `telegramMessages.spec.ts`, and its lookups in `src/__tests__/lookups.spec.ts`. The database is emptied before every test. |
 | End-to-end | `pnpm test:e2e` | `cypress/e2e/` | The production build in a real browser (Cypress), with the Worker and a local D1 database. Covers creating and editing projects and tasks, managing tags, the tile preview, sorting, the calendar, Suggested with its quick actions, the workload and the settings page (on a wide screen and a phone), and how errors are shown. |
 
 `pnpm test` runs the unit and integration tests together.
@@ -655,7 +674,7 @@ Built so far, oldest first. [Features](#features) describes each in full.
 
 - **Foundations** (October 2026): the Vue app on one Cloudflare Worker with a D1 database, deployed from Git, with unit, integration and end-to-end tests. Projects and tasks with priorities, due and delivery dates, and relations between tasks.
 - **Organising projects**: tags, the taskbar, sorting and filtering the project list, editing tasks from a project.
-- **Seeing progress**: the project timeline, project and task pages, **Expand all**, ticking tasks off without opening a form, the Archive tag for completed projects, and the **Upcoming tasks** section.
+- **Seeing progress**: the project list on the dashboard, with completed projects in a collapsible archived section, the project timeline, project and task pages, **Expand all**, ticking tasks off without opening a form, the Archive tag for completed projects, and the **Upcoming tasks** section.
 - **Scheduling rules**: a task can't be due after a project's delivery date. Since then the Worker enforces this along with membership and archiving, using planners in `src/types/operations.ts` that it shares with the test fake. Each save is one request and one transaction.
 - **Accounts and security**: email and password accounts, each with its own data (data from before accounts moved to the first account to sign up), and bound parameters for every query.
 - **Calendar and lookup**: the month calendar, task lookup in the header, the **Unassigned** section, and tag colours of your own choosing.
@@ -663,24 +682,23 @@ Built so far, oldest first. [Features](#features) describes each in full.
 - **Google Calendar import**: events become tasks, one way, synced from the taskbar or under **Unassigned**.
 - **Change tracking**: every save logs what it changed to `task_events`, ready for analytics (see [Change tracking](#change-tracking)).
 - **November 2026**: bigger check marks, hiding completed unassigned tasks, deleting a task without completing it, password reset by email, and **Import**, which reads a JSON export back into a project and asks which version to keep of each duplicate task.
+- **Prioritisation and workload forecast** ([docs/priority-algorithm.md](docs/priority-algorithm.md)): estimates, start dates and pinned dates; refusing blocking loops; the scoring (`prioritise` in `src/types/priority.ts`); the Suggested view of Upcoming with quick actions; the settings page with presets; the workload forecast with project pace badges; and the API for a voice front-end.
+- **Telegram companion bot** ([docs/telegram-bot.md](docs/telegram-bot.md)), for messages from Pam: linking a chat from the settings page, the morning brief, the buttons and commands, adding tasks from the chat, and the lookups (`/tasks`, `/late`, `/offtrack`, `/quickwins`).
 - **Errands and the Today list**: personal to-dos in no project, which roll over, can repeat and have checklists, on the **Today** view of Upcoming, the calendar and in the Telegram bot, kept out of the ranking and taken out of each day's hours first in the forecast (see [Errands](#errands)).
+- **Analytics, first three metrics** (December 2026): tasks done per week, deadlines met and deadline extensions, from history, on the `/analytics` page (see [Analytics](#analytics)).
 
 ### Planned
 
 Not built yet:
 
 - Task list view
-- Project list view, including completed projects
-- Messages
 - More settings and a profile (the calendar's week start would move to the settings page from the browser's storage), including changing your password while signed in
 - **Rescheduling from the calendar**: drag a chip to another day on wide screens; on phones (where drag and drop doesn't work) tap it, then **Move to…** with a date picker. Dragging a task from **No due date** onto a day gives it that date. Saves through `taskList.saveTask` or `projectList.saveProject`, showing the move straight away and undoing it if the save fails. Items already carry `editable` (false for now) to decide what can be moved. A move that clashes with a delivery date comes back from the Worker as a `409`, and should offer the same clash fixes the forms do.
 - **Google Calendar, both ways**: events are imported as tasks one way (see [Google Calendar](#google-calendar)). Still to do: send changes made in Pam back to Google, using the event's etag and update time to detect conflicting edits, and show events on the calendar without making them tasks, through a third adapter beside `taskToItems` and `projectToItems` in `src/types/calendar.ts`. That adapter already asks for items by date range (as Google's API does), keeps a loading and error state per source, places timed events after all-day ones, and has room for time zones and Google's exclusive end dates on all-day events. Syncing on a schedule (a Cron Trigger) rather than by button would also fit here.
 - **Logo**: a logo for Pam, to make it look the part.
-- **Prioritisation and workload forecast**, in stages ([docs/priority-algorithm.md](docs/priority-algorithm.md)). Built in five stages: estimates, start dates and pinned dates; refusing blocking loops; the scoring (`prioritise` in `src/types/priority.ts`); the Suggested view of Upcoming with quick actions; the settings page with presets; the workload forecast with project pace badges; and the API for a voice front-end. Still to do: the voice front-end itself (see the LLM layer below).
-- **Telegram companion bot**, in stages ([docs/telegram-bot.md](docs/telegram-bot.md)): linking a chat from the settings page, the morning brief, the buttons and commands, adding tasks from the chat, and the lookups (`/tasks`, `/late`, `/offtrack`, `/quickwins`) are built.
-- **LLM layer**: summarise what needs doing, quickly pick out the high priority tasks, and explain how tasks relate to each other.
+- **LLM layer**: summarise what needs doing, quickly pick out the high priority tasks, and explain how tasks relate to each other. This includes the voice front-end, whose API is already built (see [For a voice front-end](#for-a-voice-front-end)).
 - **Android app**: Pam on Android, for home screen widgets and notifications.
-- **Data analytics**: track how Pam is used over time: the rate tasks and projects are created, the rate tasks are completed, and the number of tasks per project. The data is already being logged ([Change tracking](#change-tracking)), and `isPlanned` can tell planned tasks from ones added later. What's left is a view that reads the log through `GET /api/events`.
+- **Data analytics, the rest**: the analytics view has tasks done, deadlines met and deadline extensions (see [Analytics](#analytics)). Still to add, from [history](#history) as those are, with saved queries to mirror: feature creep (tasks planned or added to a project later, query 1), projects created and completed (queries 3 and 4), errands (query 10) and usage by client and time of day (queries 8 and 9).
 - **Fuller export and import**: exports leave out relations, tags and links, so an import can't bring them back. Adding them would mean a new export `version`, which Import already checks for.
 - **Team Pam**: a collaborative Pam for group projects. Scope out the use cases first.
 

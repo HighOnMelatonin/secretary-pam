@@ -52,6 +52,7 @@ export type ReasonCode =
   | 'overdue'
   | 'blocks_overdue'
   | 'no_time_left'
+  | 'delivery_passed'
   | 'needs_all_time'
   | 'goes_critical'
   | 'blocks_critical'
@@ -167,6 +168,8 @@ export function prioritise(tasks: Task[], projects: Project[], settings: UserSet
     if (project.deliveryDate === null) continue
     const time = hours(today, project.deliveryDate)
     const work = projectWork.get(project.id)!
+    // No time left, including a delivery date that has passed (capacityBetween is 0 for a range
+    // that ends before it starts), counts as fully behind: 1, never work / 0
     pace.set(project.id, work === 0 ? 0 : time === 0 ? 1 : Math.min(1, work / time))
   }
 
@@ -474,6 +477,20 @@ function reasonFor(
       )
     }
     if (w.source === 'blocked') return critical(w.deadlineFrom!)
+    // A passed delivery date still counts as the deadline, so the task stays in Do now, but "no
+    // time left before it delivers" would read as if the date were still ahead. Calendar days, as
+    // for overdue tasks.
+    if (w.source === 'project' && w.deadline! < today) {
+      const days = daysBetween(w.deadline!, today)
+      const projectName = w.deadlineProject!.name
+      return reason(
+        'delivery_passed',
+        { ...project, days },
+        days === 1
+          ? `"${projectName}" delivery date passed yesterday`
+          : `"${projectName}" delivery date passed ${days} days ago`,
+      )
+    }
     if (w.available === 0) return reason('no_time_left', { ...project }, `No working time left ${beforeDeadline(w)}`)
     return reason('needs_all_time', { percent: percent(w.r!), ...project }, `Needs all the working time left ${beforeDeadline(w)}`)
   }

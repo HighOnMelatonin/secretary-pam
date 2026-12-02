@@ -167,6 +167,19 @@ describe('offTrackProjects', () => {
     expect(one(4, { deliveryDate: null }, settingsWith({ capacityMinutes: NO_CAPACITY }))).toEqual([])
   })
 
+  it('lists projects whose delivery date has passed first, with their days and open tasks', () => {
+    const tasks = [task('a', { effortMinutes: hours(48) }), task('b'), task('c')]
+    const projects = [
+      project('p', { name: 'P', deliveryDate: FRI, taskIds: ['a'] }),
+      project('old', { name: 'Old', deliveryDate: LAST_FRI, taskIds: ['b', 'c'] }),
+      project('done', { name: 'Done', deliveryDate: LAST_FRI, taskIds: ['x'] }),
+    ]
+    expect(offTrackProjects(forecastOf([...tasks, task('x', { completed: true })], projects))).toEqual([
+      { pace: 'passed', projectId: 'old', name: 'Old', deliveryDate: LAST_FRI, days: 3, openTasks: 2 },
+      expect.objectContaining({ projectId: 'p', pace: 'behind' }),
+    ])
+  })
+
   it('keeps the forecast’s order', () => {
     const tasks = [task('a', { effortMinutes: hours(30) }), task('b', { effortMinutes: hours(30) })]
     const projects = [project('p', { deliveryDate: FRI, taskIds: ['a'] }), project('q', { deliveryDate: WED, taskIds: ['b'] })]

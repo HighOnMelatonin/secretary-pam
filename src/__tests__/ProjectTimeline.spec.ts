@@ -63,6 +63,14 @@ describe('ProjectTimeline', () => {
     expect(delivery!.classes()).toEqual(expect.arrayContaining(['delivery', 'overdue']))
   })
 
+  it("doesn't mark a past delivery date overdue once every task is done", () => {
+    const wrapper = mountTimeline([task('Submit', { dueDate: '2026-10-10', completed: true })], '2026-10-20')
+    const [, delivery] = wrapper.findAll('.stop')
+
+    expect(delivery!.classes()).toContain('delivery')
+    expect(delivery!.classes()).not.toContain('overdue')
+  })
+
   it('shares a stop when a task is due today or on the delivery date', () => {
     const wrapper = mountTimeline([task('Now', { dueDate: '2026-10-26' })], '2026-10-26')
     expect(stopsOf(wrapper)).toEqual([{ when: '26 Oct Today Delivery', tasks: ['○ Now'] }])

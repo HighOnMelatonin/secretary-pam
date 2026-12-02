@@ -4,11 +4,13 @@
 // page and its check mark marks it done or not done; the Edit buttons open the project's or a
 // task's form, Export shares a copy of its tasks, and Import reads such a copy back in.
 import { computed } from 'vue'
+import DeliveryPassed from './deliveryPassed.vue'
 import ProjectExport from './projectExport.vue'
 import ProjectImport from './projectImport.vue'
 import ProjectTimeline from './projectTimeline.vue'
 import TaskRow from './taskRow.vue'
-import { completionStatus, resolveTasks, type Project } from '@/types/project'
+import type { ProjectForecast } from '@/types/forecast'
+import { completionStatus, isOverdue as isProjectOverdue, resolveTasks, type Project } from '@/types/project'
 import { safeHref } from '@/types/limits'
 import { tagStyle, type Tag } from '@/types/tag'
 import type { Task } from '@/types/task'
@@ -17,16 +19,20 @@ const props = defineProps<{
   project: Project
   tasks: Task[] // all tasks; the project's own are looked up by id
   tags: Tag[] // the project's tags
+  pace?: ProjectForecast | null // the forecast for the project, for the Delivery date passed flag
 }>()
 
 defineEmits<{
   edit: [project: Project]
   editTask: [task: Task]
   toggleTask: [task: Task]
+  deliveryClash: [project: Project] // a new delivery date clashed; open the form with it
 }>()
 
 const today = new Date().toLocaleDateString('en-CA') // YYYY-MM-DD in local time
-const isOverdue = computed(() => props.project.deliveryDate !== null && props.project.deliveryDate < today)
+const isOverdue = computed(() => isProjectOverdue(props.project, props.tasks, today))
+// Suggested links here from a delivery_passed reason, so the fixes are here as on the tile
+const isPassed = computed(() => props.pace?.pace === 'passed')
 
 const projectTasks = computed(() => resolveTasks(props.project, props.tasks))
 const status = computed(() => completionStatus(props.project, props.tasks))
@@ -48,7 +54,13 @@ const status = computed(() => completionStatus(props.project, props.tasks))
     <div class="meta">
       <span v-for="tag in tags" :key="tag.id" class="tag project-tag" :style="tagStyle(tag)">{{ tag.name }}</span>
       <span class="tag" :class="`priority-${project.priority}`">{{ project.priority }}</span>
-      <span v-if="isOverdue" class="tag overdue">overdue</span>
+      <DeliveryPassed
+        v-if="isPassed"
+        :project="project"
+        :reason="pace!.paceReason"
+        @clash="$emit('deliveryClash', $event)"
+      />
+      <span v-else-if="isOverdue" class="tag overdue">overdue</span>
       <small>Due {{ project.deliveryDate ?? 'whenever' }}</small>
     </div>
 

@@ -44,9 +44,15 @@ const stops = computed<Stop[]>(() => {
 
 const hasDates = computed(() => stops.value.some((s) => s.date))
 
-// Past its date with work left, or a delivery date that has passed (as the tile's overdue tag)
+// Whether every task is done, as isCompleted in types/project: a project with no tasks isn't
+const allDone = computed(() => props.tasks.length > 0 && props.tasks.every((t) => t.completed))
+
+// Past its date with work left, or a passed delivery date while the project isn't done (as the
+// tile's overdue tag)
 const isOverdue = (stop: Stop) =>
-  stop.date !== null && stop.date < today && (stop.isDelivery || stop.tasks.some((t) => !t.completed))
+  stop.date !== null &&
+  stop.date < today &&
+  ((stop.isDelivery && !allDone.value) || stop.tasks.some((t) => !t.completed))
 const isDone = (stop: Stop) => stop.tasks.length > 0 && stop.tasks.every((t) => t.completed) && !isOverdue(stop)
 
 // "2 Nov", with the year only when it isn't this one

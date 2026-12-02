@@ -27,6 +27,18 @@ const emit = defineEmits<{
   action: [task: Task, action: TaskAction]
 }>()
 
+// A delivery_passed reason with its quoted project name split out, so the name can link to the
+// project's page, where its New date… and Clear date are; null for any other reason, or if the
+// text doesn't start with the name as priority.ts words it
+function passedReason(scored: ScoredTask) {
+  const { code, params, text } = scored.reason
+  if (code !== 'delivery_passed') return null
+  const project = String(params.project)
+  const quoted = `"${project}"`
+  if (!text.startsWith(quoted)) return null
+  return { projectId: String(params.projectId), project, rest: text.slice(quoted.length) }
+}
+
 // Do next can be long, so it starts with its first DO_NEXT_COUNT tasks
 const DO_NEXT_COUNT = 10
 const showAllNext = ref(false)
@@ -98,7 +110,12 @@ const estimateLabel = (task: Task) =>
           @toggle-completed="$emit('toggleTask', task)"
         >
           <span class="reason">
-            <small>{{ scored.reason.text }}</small>
+            <small v-if="passedReason(scored)">
+              "<RouterLink :to="{ name: 'project', params: { id: passedReason(scored)!.projectId } }">{{
+                passedReason(scored)!.project
+              }}</RouterLink>"{{ passedReason(scored)!.rest }}
+            </small>
+            <small v-else>{{ scored.reason.text }}</small>
             <span v-if="scored.flags.pinned" class="tag">pinned</span>
             <span v-if="scored.flags.unestimated" class="tag" title="Counted as 2 hours until it has an estimate">no estimate</span>
             <span v-if="scored.flags.inLoop" class="tag loop" title="Part of a loop of blocking tasks; fix its relations">in a loop</span>

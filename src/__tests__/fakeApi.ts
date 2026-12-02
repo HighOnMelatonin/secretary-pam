@@ -1,6 +1,7 @@
 // In-memory stand-in for the Worker API (worker/index.ts), installed as the global fetch.
 // Unit tests use it to check what the app sends and how it handles the replies.
 import { expect, vi } from 'vitest'
+import { weeksBetween, type Analytics } from '@/types/analytics'
 import type { LoggedEvent, TaskEvent } from '@/types/events'
 import type { GoogleAccount, SyncResult } from '@/types/google'
 import {
@@ -55,6 +56,8 @@ export function fakeApi(
     // and the link codes it has handed out
     telegram: null as TelegramStatus | null,
     telegramCodes: [] as { code: string; timeZone: string }[],
+    // What GET /api/analytics answers; an empty range for the dates asked when not set
+    analytics: null as Analytics | null,
     fetch: vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       api.requests.push(`${method} ${url}`)
@@ -65,6 +68,10 @@ export function fakeApi(
       }
 
       if (url === '/api/usage') return new Response(null, { status: 204 })
+      if (url.startsWith('/api/analytics')) {
+        const params = new URL(url, 'http://localhost').searchParams
+        return Response.json(api.analytics ?? emptyAnalytics(params.get('from')!, params.get('to')!, params.get('tz')!))
+      }
       if (url.startsWith('/api/google/')) return googleRoute(method, url.split('/').slice(3))
       if (url === '/api/telegram' || url === '/api/telegram/link-code') return telegramRoute(method, url, init)
       if (url.startsWith('/api/events')) {
@@ -199,4 +206,26 @@ function upsert<T extends { id: string }>(items: T[], item: T) {
   const index = items.findIndex((i) => i.id === item.id)
   if (index === -1) items.push(item)
   else items[index] = item
+}
+
+// Analytics with nothing counted, for a range with no history in it
+export function emptyAnalytics(from: string, to: string, timeZone = 'UTC'): Analytics {
+  const weeks = weeksBetween(from, to)
+  const deadlines = { onTime: 0, late: 0, noDate: 0, onTimePercent: null }
+  const extensions = { count: 0, daysAdded: 0, taskCount: 0, taskDays: 0, deliveryCount: 0, deliveryDays: 0 }
+  return {
+    from,
+    to,
+    timeZone,
+    historyStartedOn: null,
+    weeks,
+    completion: { total: { completed: 0, reopened: 0 }, weekly: weeks.map((week) => ({ week, completed: 0, reopened: 0 })), byProject: [] },
+    deadlines: {
+      total: deadlines,
+      weekly: weeks.map((week) => ({ week, ...deadlines })),
+      byProject: [],
+      projects: { total: deadlines, items: [] },
+    },
+    extensions: { total: extensions, weekly: weeks.map((week) => ({ week, ...extensions })), byProject: [] },
+  }
 }

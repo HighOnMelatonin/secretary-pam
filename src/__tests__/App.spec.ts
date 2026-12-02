@@ -6,15 +6,26 @@ import App from '../App.vue'
 import { browser, useSession } from '../stores/session'
 import { DEFAULT_SETTINGS } from '../types/settings'
 import { THEME_KEY, useTheme } from '../stores/theme'
+import { emptyAnalytics } from './fakeApi'
 import { button, routerAt } from './helpers'
 
 async function openMenu(wrapper: VueWrapper) {
   await wrapper.find('.menu-button').trigger('click')
 }
 
-// Stands in for the Worker API: every list request returns no items, and the settings are the defaults
+// Stands in for the Worker API: every list request returns no items, the settings are the
+// defaults, and the analytics count nothing
 function stubEmptyApi() {
-  vi.stubGlobal('fetch', vi.fn(async (url: string) => Response.json(url === '/api/settings' ? DEFAULT_SETTINGS : [])))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) => {
+      if (url.startsWith('/api/analytics')) {
+        const params = new URL(url, 'http://localhost').searchParams
+        return Response.json(emptyAnalytics(params.get('from')!, params.get('to')!))
+      }
+      return Response.json(url === '/api/settings' ? DEFAULT_SETTINGS : [])
+    }),
+  )
 }
 
 describe('App', () => {
@@ -79,7 +90,7 @@ describe('App', () => {
     expect(wrapper.find('#calendar-heading').exists()).toBe(true)
   })
 
-  it('links to the settings page from the menu, closing it on the way', async () => {
+  it('links to the analytics and settings pages from the menu, closing it on the way', async () => {
     stubEmptyApi()
     const pinia = createPinia()
     setActivePinia(pinia)
@@ -87,13 +98,18 @@ describe('App', () => {
     const router = await routerAt()
     const wrapper = mount(App, { global: { plugins: [pinia, router] } })
     await openMenu(wrapper)
-    const link = wrapper.find('.account a')
-    expect([link.text(), link.attributes('href')]).toEqual(['Settings', '/settings'])
+    expect(wrapper.findAll('.account a').map((a) => [a.text(), a.attributes('href')])).toEqual([
+      ['Analytics', '/analytics'],
+      ['Settings', '/settings'],
+    ])
 
-    await link.trigger('click')
-    await flushPromises()
-    expect(router.currentRoute.value.name).toBe('settings')
-    expect(wrapper.find('.account').exists()).toBe(false)
+    for (const [index, name] of [[1, 'settings'], [0, 'analytics']] as const) {
+      if (!wrapper.find('.account').exists()) await openMenu(wrapper)
+      await wrapper.findAll('.account a')[index]!.trigger('click')
+      await flushPromises()
+      expect(router.currentRoute.value.name).toBe(name)
+      expect(wrapper.find('.account').exists()).toBe(false)
+    }
   })
 
   it('opens and closes the menu from the hamburger button, and closes it on Escape', async () => {

@@ -9,7 +9,7 @@ const session = useSession()
 const theme = useTheme()
 const signOutError = ref<string | null>(null)
 
-// The account menu in the top-right corner: who is signed in, Settings, Theme and Sign out.
+// The account menu in the top-right corner: who is signed in, Analytics, Settings, Theme and Sign out.
 // Escape, clicking away, or going to another page closes it; switching the theme leaves it open.
 const menuOpen = ref(false)
 const menu = ref<HTMLElement>()
@@ -73,6 +73,14 @@ async function signOut() {
         </button>
         <div v-if="menuOpen" id="account-menu" class="account">
           <small class="email" :title="session.account.email">{{ session.account.email }}</small>
+          <RouterLink :to="{ name: 'analytics' }" class="menu-item">
+            <!-- Three bars rising from a baseline -->
+            <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M3 21h18" />
+              <path d="M6 17v-4M12 17V7M18 17v-7" />
+            </svg>
+            Analytics
+          </RouterLink>
           <RouterLink :to="{ name: 'settings' }" class="menu-item">
             <svg class="menu-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
               <circle cx="12" cy="12" r="3" />
@@ -202,7 +210,7 @@ async function signOut() {
   white-space: nowrap;
 }
 
-/* Settings, Theme and Sign out look alike, link or button */
+/* Analytics, Settings, Theme and Sign out look alike, link or button */
 .menu-item {
   display: flex;
   align-items: center;

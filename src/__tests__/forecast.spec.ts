@@ -162,6 +162,60 @@ describe('project pace', () => {
       ['empty', null, null],
     ])
   })
+
+  describe('with a delivery date that has passed', () => {
+    const LAST_WEEK = '2026-11-09'
+
+    it("is 'passed', not 'behind', and still gives the projected finish", () => {
+      const p = project('p', { deliveryDate: LAST_WEEK, taskIds: ['a', 'b'] })
+      const result = run([task('a', { effortMinutes: hours(6) }), task('b', { effortMinutes: hours(4) })], [p])
+      expect(paceIn(result, 'p')).toEqual({
+        projectId: 'p',
+        name: 'Project p',
+        deliveryDate: LAST_WEEK,
+        openHours: 10,
+        finish: TUE,
+        workingDaysLeft: -6,
+        pace: 'passed',
+        paceReason: {
+          code: 'pace',
+          params: { projectId: 'p', project: 'Project p', pace: 'passed', finish: TUE, deliveryDate: LAST_WEEK, days: 7, openTasks: 2 },
+          text: `"Project p" delivery date passed 7 days ago, 2 tasks open: it should finish ${TUE}.`,
+        },
+      })
+    })
+
+    it("is 'passed' even when the forecast never finishes it, and has no pace with no open work", () => {
+      const noHours = { ...DEFAULT_SETTINGS.capacityMinutes, mon: 0, tue: 0, wed: 0, thu: 0, fri: 0 }
+      const p = project('p', { deliveryDate: '2026-11-15', taskIds: ['a'] })
+      const never = paceIn(run([task('a')], [p], { capacityMinutes: noHours }), 'p')
+      expect(never).toMatchObject({ finish: null, pace: 'passed' })
+      expect(never.paceReason!.text).toBe(`"Project p" delivery date passed yesterday, 1 task open: the forecast doesn't finish it.`)
+      const done = project('d', { deliveryDate: LAST_WEEK, taskIds: ['x'] })
+      expect(paceIn(run([task('x', { completed: true })], [done]), 'd').pace).toBeNull()
+    })
+
+    it("leaves a project due tomorrow that will finish late 'behind'", () => {
+      const p = project('p', { deliveryDate: TUE, taskIds: ['a'] })
+      expect(paceIn(run([task('a', { effortMinutes: hours(24) })], [p]), 'p').pace).toBe('behind')
+    })
+
+    it('gives each passed project its own sentence in the brief, and leaves it out of behind', () => {
+      const projects = [
+        project('p', { name: 'Thesis', deliveryDate: LAST_WEEK, taskIds: ['a'] }),
+        project('q', { name: 'Website', deliveryDate: MON, taskIds: ['b'] }),
+      ]
+      const result = run([task('a'), task('b', { dueDate: MON, effortMinutes: hours(10) })], projects)
+      expect(result.brief.parts.filter((p) => p.code.startsWith('project'))).toEqual([
+        {
+          code: 'project_passed',
+          params: { projectId: 'p', project: 'Thesis', days: 7, openTasks: 1 },
+          text: '"Thesis" delivery date passed 7 days ago, 1 task open.',
+        },
+        { code: 'projects_behind', params: { projects: ['Website'] }, text: '"Website" is behind.' },
+      ])
+    })
+  })
 })
 
 describe('the next two weeks', () => {

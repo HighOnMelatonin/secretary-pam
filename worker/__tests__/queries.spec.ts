@@ -8,6 +8,7 @@
 import { env } from 'cloudflare:test'
 import { beforeEach, describe, expect, it } from 'vitest'
 import queriesSql from '../../analytics/queries.sql?raw'
+import { analyticsFor } from '../analytics'
 import { statements } from '../migrate'
 
 // Each query's settings line, as in the file, and with the fixture's account and audit_id
@@ -136,6 +137,7 @@ describe('analytics/queries.sql', () => {
   it('2. counts tasks ticked off and reopened in each local week, overall and for each project they were in', async () => {
     expect(await run(2)).toEqual([
       ['2026-11-02', null, '(all tasks)', 1, 0],
+      ['2026-11-02', null, '(no project)', 1, 0], // n, in no project
       ['2026-11-09', null, '(all tasks)', 3, 1],
       ['2026-11-09', 'old', 'Old project', 1, 0], // in it since before history began
       ['2026-11-09', 'p', 'Thesis', 2, 1],
@@ -162,21 +164,23 @@ describe('analytics/queries.sql', () => {
 
   it('5. counts dates moved later, and the days added, for each project', async () => {
     expect(await run(5)).toEqual([
-      ['p', 'Thesis', 'delivery date', 1, 7],
-      ['p', 'Thesis', 'task due date', 1, 5],
-      [null, '(no project)', 'task due date', 1, 2],
+      ['2026-11-02', 'p', 'Thesis', 'delivery date', 1, 7],
+      ['2026-11-02', 'p', 'Thesis', 'task due date', 1, 5],
+      ['2026-11-02', null, '(no project)', 'task due date', 1, 2],
     ])
   })
 
   it('6. judges each completion against its deadline in local time, listing those with none apart', async () => {
     expect(await run(6)).toEqual([
-      ['project', 'old', 'Old project', '2026-11-11', '2026-11-30', 'on time', 100],
-      ['project', 'p', 'Thesis', '2026-11-16', '2026-12-07', 'on time', 100],
-      ['task', 'a', 'Alpha', '2026-11-10', '2026-11-10', 'on time', 50], // 07:00 on its due date
-      ['task', 't0', 'Old task', '2026-11-11', '2026-11-10', 'late', 50], // 07:30 the day after
-      ['task', 'a', 'Alpha', '2026-11-12', '2026-11-10', 'late', 50],
-      ['task', 'b', 'Bravo', '2026-11-16', '2026-11-25', 'on time', 50],
-      ['task', 'n', 'No date', '2026-11-04', null, 'no date', 50],
+      ['project', 'old', 'Old project', '2026-11-09', 'old', 'Old project', '2026-11-11', '2026-11-30', 'on time', 100],
+      ['project', 'p', 'Thesis', '2026-11-16', 'p', 'Thesis', '2026-11-16', '2026-12-07', 'on time', 100],
+      // 07:00 on its due date
+      ['task', 'a', 'Alpha', '2026-11-09', 'p', 'Thesis', '2026-11-10', '2026-11-10', 'on time', 50],
+      // 07:30 the day after
+      ['task', 't0', 'Old task', '2026-11-09', 'old', 'Old project', '2026-11-11', '2026-11-10', 'late', 50],
+      ['task', 'a', 'Alpha', '2026-11-09', 'p', 'Thesis', '2026-11-12', '2026-11-10', 'late', 50],
+      ['task', 'b', 'Bravo', '2026-11-16', 'p', 'Thesis', '2026-11-16', '2026-11-25', 'on time', 50],
+      ['task', 'n', 'No date', '2026-11-02', null, '(no project)', '2026-11-04', null, 'no date', 50],
     ])
   })
 
@@ -220,6 +224,58 @@ describe('analytics/queries.sql', () => {
       ['2026-11-16', 1, 0, 0, 0],
       ['all time', 2, 1, 0.5, 1.5],
     ])
+  })
+
+  // worker/analytics.ts counts by the same rules as queries 2, 5 and 6, so on the same timeline
+  // GET /api/analytics must give the numbers the queries do
+  it('agrees with GET /api/analytics on queries 2, 5 and 6', async () => {
+    const analytics = await analyticsFor(env.DB, 'u', { from: '2026-11-01', to: '2026-11-30', tz: 'Asia/Singapore' })
+    const sum = (rows: unknown[][], column: number) => rows.reduce((total, r) => total + (r[column] as number), 0)
+    const projectName = (id: string | null) => analytics.completion.byProject.find((p) => p.projectId === id)?.name
+
+    const completion = await run(2)
+    const overall = completion.filter((r) => r[2] === '(all tasks)')
+    for (const { week, completed, reopened } of analytics.completion.weekly) {
+      const row = overall.find((r) => r[0] === week)
+      expect([week, completed, reopened]).toEqual([week, row?.[3] ?? 0, row?.[4] ?? 0])
+    }
+    const byProject = completion.filter((r) => r[2] !== '(all tasks)')
+    for (const p of analytics.completion.byProject) {
+      const rows = byProject.filter((r) => r[1] === p.projectId)
+      expect([p.projectId, p.name, p.completed, p.reopened]).toEqual([p.projectId, rows[0]![2], sum(rows, 3), sum(rows, 4)])
+    }
+    expect(analytics.completion.byProject).toHaveLength(new Set(byProject.map((r) => r[1])).size)
+    expect(projectName(null)).toBe('(no project)')
+
+    const extensions = await run(5)
+    for (const p of analytics.extensions.byProject) {
+      const rows = extensions.filter((r) => r[1] === p.projectId)
+      const ofKind = (kind: string) => rows.filter((r) => r[3] === kind)
+      expect([p.projectId, p.count, p.daysAdded, p.taskDays, p.deliveryDays]).toEqual([
+        p.projectId,
+        sum(rows, 4),
+        sum(rows, 5),
+        sum(ofKind('task due date'), 5),
+        sum(ofKind('delivery date'), 5),
+      ])
+    }
+    expect(analytics.extensions.byProject).toHaveLength(new Set(extensions.map((r) => r[1])).size)
+
+    const deadlines = await run(6)
+    const tasks = deadlines.filter((r) => r[0] === 'task')
+    for (const p of analytics.deadlines.byProject) {
+      const statuses = tasks.filter((r) => r[4] === p.projectId).map((r) => r[8])
+      expect([p.projectId, p.onTime, p.late, p.noDate]).toEqual([
+        p.projectId,
+        statuses.filter((s) => s === 'on time').length,
+        statuses.filter((s) => s === 'late').length,
+        statuses.filter((s) => s === 'no date').length,
+      ])
+    }
+    expect(analytics.deadlines.total.onTimePercent).toBe(tasks[0]![9])
+    expect(analytics.deadlines.projects.items.map((i) => [i.projectId, i.doneOn, i.deadline, i.status])).toEqual(
+      deadlines.filter((r) => r[0] === 'project').map((r) => [r[1], r[6], r[7], r[8]]),
+    )
   })
 
   it('counts Google tasks when include_google_tasks is 1', async () => {
