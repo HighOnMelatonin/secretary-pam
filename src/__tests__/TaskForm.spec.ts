@@ -333,6 +333,47 @@ describe('TaskForm scheduling', () => {
     await wrapper.setProps({ task: { ...task, dueDate: '2026-11-16' } })
     expect(warning(wrapper).exists()).toBe(false)
   })
+
+  describe('split nudge', () => {
+    const nudge = (wrapper: ReturnType<typeof mount>) => wrapper.find('.split-nudge')
+
+    it('shows over 3 hours, and not at 3 hours or for a blank or invalid estimate', async () => {
+      const wrapper = mount(TaskForm, { props: { task, today } })
+      expect(nudge(wrapper).exists()).toBe(false)
+      await estimateInput(wrapper).setValue('3')
+      expect(nudge(wrapper).exists()).toBe(false)
+
+      await estimateInput(wrapper).setValue('3.5')
+      expect(nudge(wrapper).text()).toBe(
+        "That's over 3 hours. Consider breaking it into smaller tasks; you can link them as subtasks.",
+      )
+      // A hint, not an error
+      expect(nudge(wrapper).attributes('aria-live')).toBe('polite')
+      expect(nudge(wrapper).attributes('role')).toBeUndefined()
+      expect(estimateInput(wrapper).attributes('aria-invalid')).toBeUndefined()
+
+      for (const value of ['', 'abc']) {
+        await estimateInput(wrapper).setValue(value)
+        expect(nudge(wrapper).exists()).toBe(false)
+      }
+    })
+
+    it("doesn't stop the save, and saves the estimate unchanged", async () => {
+      const wrapper = mount(TaskForm, { props: { task, today } })
+      await estimateInput(wrapper).setValue('3.5')
+      expect(button(wrapper, 'Save').attributes('disabled')).toBeUndefined()
+      await wrapper.find('form').trigger('submit')
+      expect(saved(wrapper)![0]).toEqual({ ...task, effortMinutes: 210 })
+    })
+
+    it('shows after the working-time hint when both apply', async () => {
+      // Monday to Wednesday is 24 hours
+      const wrapper = mount(TaskForm, { props: { task: { ...task, dueDate: '2026-11-18' }, today } })
+      await estimateInput(wrapper).setValue('25')
+      const hints = wrapper.findAll('.capacity-warning, .split-nudge').map((h) => h.classes()[0])
+      expect(hints).toEqual(['capacity-warning', 'split-nudge'])
+    })
+  })
 })
 
 describe('TaskForm blocking loops', () => {
@@ -550,6 +591,12 @@ describe('TaskForm for an errand', () => {
         { text: 'Eggs', done: false },
       ],
     })
+  })
+
+  it('nudges to split an errand estimated at over 3 hours too', async () => {
+    const wrapper = mount(TaskForm, { props: { newTask: { ...createEmptyTask(), name: 'Move flat', kind: 'errand' } } })
+    await wrapper.find('input[inputmode="decimal"]').setValue('4')
+    expect(wrapper.find('.split-nudge').exists()).toBe(true)
   })
 
   it("won't save an errand planned after its due date, or repeating weekly on no day", async () => {

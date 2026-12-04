@@ -8,6 +8,9 @@ export const MAX_URL_LENGTH = 2_000
 export const MAX_LIST_LENGTH = 500 // tasks, links, tags or relations on one project or task
 
 export const MAX_EFFORT_MINUTES = 60_000 // a task's estimate: up to 1,000 hours
+// Not a limit: an estimate over this gets a hint in the task form to break the task up, since
+// long tasks are hard to start and to forecast. Saving is never blocked by it.
+export const SPLIT_NUDGE_MINUTES = 180
 
 // Settings (src/types/settings.ts)
 export const MAX_DAY_CAPACITY_MINUTES = 1_440 // a whole day

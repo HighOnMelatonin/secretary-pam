@@ -32,7 +32,7 @@ import {
   type TaskKind,
 } from '@/types/task'
 import { isPastDeadline, type Project } from '@/types/project'
-import { MAX_DESCRIPTION_LENGTH, MAX_EFFORT_MINUTES, MAX_NAME_LENGTH } from '@/types/limits'
+import { MAX_DESCRIPTION_LENGTH, MAX_EFFORT_MINUTES, MAX_NAME_LENGTH, SPLIT_NUDGE_MINUTES } from '@/types/limits'
 import { describeLoop, findBlockCycle, startsAfterDue } from '@/types/rules'
 import { capacityBetween, DEFAULT_SETTINGS, type UserSettings } from '@/types/settings'
 import { localToday } from '@/types/calendar'
@@ -208,6 +208,12 @@ const shortOfTime = computed(() => {
   if (minutes === undefined || Number.isNaN(minutes) || draft.value.dueDate === null || startIsLate.value) return null
   const available = capacityBetween(props.capacity ?? DEFAULT_SETTINGS.capacityMinutes, workFrom.value, draft.value.dueDate)
   return minutes > available ? available : null
+})
+// A long estimate gets a nudge to split the task, only as a hint: a blank or invalid estimate
+// has none, since the invalid-estimate message already covers that
+const suggestSplit = computed(() => {
+  const minutes = estimateMinutes.value
+  return minutes !== undefined && !Number.isNaN(minutes) && minutes > SPLIT_NUDGE_MINUTES
 })
 
 // The blocking loop the relations would make, counting a related task picked but not linked yet,
@@ -441,6 +447,12 @@ function confirmDelete() {
           estimate. You can still save it.
         </small>
       </p>
+      <p v-if="suggestSplit" class="split-nudge" aria-live="polite">
+        <small>
+          That's over {{ SPLIT_NUDGE_MINUTES / 60 }} hours. Consider breaking it into smaller tasks; you can link them as
+          subtasks.
+        </small>
+      </p>
 
       <label>
         Description
@@ -654,7 +666,9 @@ function confirmDelete() {
 }
 
 /* Needs attention but doesn't block saving: a coral edge, as coral is for borders on cards */
-.capacity-warning {
+/* The split nudge sits beside the working-time hint, so it shares its look */
+.capacity-warning,
+.split-nudge {
   padding-left: 0.75rem;
   border-left: 3px solid var(--pam-coral);
 }
