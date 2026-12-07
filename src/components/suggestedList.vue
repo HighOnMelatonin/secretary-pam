@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // The Suggested view of the Upcoming panel: the open tasks as prioritise() ranks them (see
 // types/priority.ts), under Overdue, Do nowww and Do next. Each row says why it's there, marks
-// pinned, unestimated and looped tasks, and has quick actions: Do today (or Unpin), Not today,
-// priority up and down, and the estimate, edited in place. The actions are emitted for the
-// dashboard to send as quick actions (POST /api/tasks/:id/action), never as whole task saves.
-import { computed, nextTick, ref } from 'vue'
+// pinned, unestimated and looped tasks, and has quick actions: Do today, Not today, priority up and
+// down, and the estimate, edited in place; a pinned row has only Unpin. The actions are emitted for
+// the dashboard to send as quick actions (POST /api/tasks/:id/action), never as whole task saves.
+// The actions stay out of sight until wanted, so the list reads as a list: with a real pointer they
+// show while the row is hovered or has focus inside it; on a touch screen tapping the row selects
+// it and shows them. They open over the row's reason rather than below it, so no row ever moves.
+import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
 import TaskRow from './taskRow.vue'
 import { MAX_EFFORT_MINUTES } from '@/types/limits'
 import type { TaskAction } from '@/types/operations'
@@ -73,6 +76,59 @@ const notTodayNote = (task: Task) => {
   return refusal ? NOT_TODAY_REFUSALS[refusal] : null
 }
 
+// Touch screens, by the taskbar's test (hover: none), so the two agree on what a phone is. Read in
+// JS as well as CSS because only touch screens select a row on a tap. Without matchMedia (as in
+// tests) it's a pointer device.
+const TOUCH = '(hover: none)'
+const touch = ref(false)
+let touchQuery: MediaQueryList | undefined
+const updateTouch = () => (touch.value = touchQuery?.matches ?? false)
+
+// The row whose actions a tap has shown, on touch screens; one at a time, and not remembered
+const selectedId = ref<string | null>(null)
+const root = ref<HTMLElement | null>(null)
+
+// What a tap on these does is their own (the check mark, the name and reason links, Edit, the
+// actions and the estimate form), so it doesn't also select the row
+const OWN_TAP = 'a, button, input, label, form, .row-actions'
+
+function tapRow(task: Task, event: MouseEvent) {
+  if (!touch.value) return
+  if ((event.target as Element).closest(OWN_TAP)) return
+  toggleRow(task)
+}
+
+function toggleRow(task: Task) {
+  selectedId.value = selectedId.value === task.id ? null : task.id
+}
+
+// A tap anywhere outside the list puts the actions away
+function tapOutside(event: MouseEvent) {
+  if (selectedId.value !== null && !root.value?.contains(event.target as Node)) selectedId.value = null
+}
+
+onMounted(() => {
+  document.addEventListener('click', tapOutside)
+  if (typeof matchMedia !== 'function') return
+  touchQuery = matchMedia(TOUCH)
+  updateTouch()
+  touchQuery.addEventListener('change', updateTouch)
+})
+onUnmounted(() => {
+  document.removeEventListener('click', tapOutside)
+  touchQuery?.removeEventListener('change', updateTouch)
+})
+
+// Do today, Unpin and Not today move the row to another section or out of the list, so nothing is
+// left selected; a priority step keeps it where the user's thumb is, so it stays selected
+function act(task: Task, action: TaskAction) {
+  if (action.action !== 'importance') selectedId.value = null
+  emit('action', task, action)
+}
+
+// The estimate editor keeps its row's actions out until Save or Cancel, wherever the pointer goes
+const revealed = (task: Task) => selectedId.value === task.id || editingId.value === task.id
+
 // The estimate being edited in place: whose, and what's typed so far
 const editingId = ref<string | null>(null)
 const estimateText = ref('')
@@ -97,7 +153,7 @@ const estimateLabel = (task: Task) =>
 </script>
 
 <template>
-  <div class="suggested">
+  <div ref="root" class="suggested">
     <div v-for="section in sections" :key="section.category" class="group">
       <h3 class="section-heading">{{ section.label }}</h3>
       <ul class="plain-list">
@@ -106,89 +162,99 @@ const estimateLabel = (task: Task) =>
           :key="task.id"
           :task="task"
           :project-names="projectNames(task)"
+          class="suggested-row"
+          :class="{ revealed: revealed(task) }"
+          @click="tapRow(task, $event)"
           @edit="$emit('editTask', task)"
           @toggle-completed="$emit('toggleTask', task)"
         >
-          <span class="reason">
-            <small v-if="passedReason(scored)">
-              "<RouterLink :to="{ name: 'project', params: { id: passedReason(scored)!.projectId } }">{{
-                passedReason(scored)!.project
-              }}</RouterLink>"{{ passedReason(scored)!.rest }}
-            </small>
-            <small v-else>{{ scored.reason.text }}</small>
-            <span v-if="scored.flags.pinned" class="tag">pinned</span>
-            <span v-if="scored.flags.unestimated" class="tag" title="Counted as 2 hours until it has an estimate">no estimate</span>
-            <span v-if="scored.flags.inLoop" class="tag loop" title="Part of a loop of blocking tasks; fix its relations">in a loop</span>
-          </span>
+          <!-- For screen readers on touch screens, which can't tap the row's blank space; a real
+               pointer reveals the actions on hover and focus, so it has no use there -->
+          <button
+            type="button"
+            class="actions-toggle"
+            :aria-expanded="selectedId === task.id"
+            :aria-controls="`actions-${task.id}`"
+            :aria-label="`Show actions for ${task.name}`"
+            @click="toggleRow(task)"
+          ></button>
 
-          <form
-            v-if="editingId === task.id"
-            class="estimate-edit"
-            @submit.prevent="saveEstimate(task)"
-            @keydown.esc="editingId = null"
-          >
-            <label :for="`estimate-${task.id}`" class="sr-only">Estimate in hours for {{ task.name }}</label>
-            <input
-              :id="`estimate-${task.id}`"
-              v-model="estimateText"
-              type="text"
-              inputmode="decimal"
-              placeholder="Hours, e.g. 1.5"
-              :aria-invalid="estimateInvalid || undefined"
-            />
-            <button type="submit" class="small" :disabled="estimateInvalid">Save</button>
-            <button type="button" class="secondary outline small" @click="editingId = null">Cancel</button>
-            <small v-if="estimateInvalid" class="action-note" role="alert">
-              Enter hours: more than 0 and at most {{ MAX_EFFORT_MINUTES / 60 }}. Leave it blank for no estimate.
-            </small>
-          </form>
+          <span class="reason-area">
+            <span class="reason">
+              <small v-if="passedReason(scored)">
+                "<RouterLink :to="{ name: 'project', params: { id: passedReason(scored)!.projectId } }">{{
+                  passedReason(scored)!.project
+                }}</RouterLink>"{{ passedReason(scored)!.rest }}
+              </small>
+              <small v-else>{{ scored.reason.text }}</small>
+              <span v-if="scored.flags.pinned" class="tag">pinned</span>
+              <span v-if="scored.flags.unestimated" class="tag" title="Counted as 2 hours until it has an estimate">no estimate</span>
+              <span v-if="scored.flags.inLoop" class="tag loop" title="Part of a loop of blocking tasks; fix its relations">in a loop</span>
+            </span>
 
-          <span v-else class="quick-actions">
-            <button
-              v-if="scored.flags.pinned"
-              type="button"
-              class="secondary outline small"
-              @click="$emit('action', task, { action: 'unpin' })"
-            >
-              Unpin
-            </button>
-            <button
-              v-else
-              type="button"
-              class="secondary outline small"
-              @click="$emit('action', task, { action: 'do_today', today })"
-            >
-              Do today
-            </button>
-            <button
-              type="button"
-              class="secondary outline small"
-              :disabled="notTodayNote(task) !== null"
-              :aria-describedby="notTodayNote(task) ? `not-today-${task.id}` : undefined"
-              @click="$emit('action', task, { action: 'not_today', today })"
-            >
-              Not today
-            </button>
-            <small v-if="notTodayNote(task)" :id="`not-today-${task.id}`" class="action-note">{{ notTodayNote(task) }}</small>
-            <button
-              type="button"
-              class="secondary outline small"
-              :disabled="stepPriority(task.priority, 'up') === null"
-              :aria-label="`Raise the priority of ${task.name}`"
-              @click="$emit('action', task, { action: 'importance', direction: 'up' })"
-            >
-              Priority ↑
-            </button>
-            <button
-              type="button"
-              class="secondary outline small"
-              :disabled="stepPriority(task.priority, 'down') === null"
-              :aria-label="`Lower the priority of ${task.name}`"
-              @click="$emit('action', task, { action: 'importance', direction: 'down' })"
-            >
-              Priority ↓
-            </button>
-            <button type="button" class="secondary outline small" @click="editEstimate(task)">{{ estimateLabel(task) }}</button>
+            <!-- Over the reason, not under it; hidden but still in the DOM and focusable, so tabbing
+                 into a row shows them -->
+            <span :id="`actions-${task.id}`" class="row-actions">
+              <form
+                v-if="editingId === task.id"
+                class="estimate-edit"
+                @submit.prevent="saveEstimate(task)"
+                @keydown.esc="editingId = null"
+              >
+                <label :for="`estimate-${task.id}`" class="sr-only">Estimate in hours for {{ task.name }}</label>
+                <input
+                  :id="`estimate-${task.id}`"
+                  v-model="estimateText"
+                  type="text"
+                  inputmode="decimal"
+                  placeholder="Hours, e.g. 1.5"
+                  :aria-invalid="estimateInvalid || undefined"
+                />
+                <button type="submit" class="small" :disabled="estimateInvalid">Save</button>
+                <button type="button" class="secondary outline small" @click="editingId = null">Cancel</button>
+                <small v-if="estimateInvalid" class="action-note" role="alert">
+                  Enter hours: more than 0 and at most {{ MAX_EFFORT_MINUTES / 60 }}. Leave it blank for no estimate.
+                </small>
+              </form>
+
+              <span v-else-if="scored.flags.pinned" class="quick-actions">
+                <button type="button" class="secondary outline small" @click="act(task, { action: 'unpin' })">Unpin</button>
+              </span>
+              <span v-else class="quick-actions">
+                <button type="button" class="secondary outline small" @click="act(task, { action: 'do_today', today })">
+                  Do today
+                </button>
+                <button
+                  type="button"
+                  class="secondary outline small"
+                  :disabled="notTodayNote(task) !== null"
+                  :aria-describedby="notTodayNote(task) ? `not-today-${task.id}` : undefined"
+                  @click="act(task, { action: 'not_today', today })"
+                >
+                  Not today
+                </button>
+                <small v-if="notTodayNote(task)" :id="`not-today-${task.id}`" class="action-note">{{ notTodayNote(task) }}</small>
+                <button
+                  type="button"
+                  class="secondary outline small"
+                  :disabled="stepPriority(task.priority, 'up') === null"
+                  :aria-label="`Raise the priority of ${task.name}`"
+                  @click="act(task, { action: 'importance', direction: 'up' })"
+                >
+                  Priority ↑
+                </button>
+                <button
+                  type="button"
+                  class="secondary outline small"
+                  :disabled="stepPriority(task.priority, 'down') === null"
+                  :aria-label="`Lower the priority of ${task.name}`"
+                  @click="act(task, { action: 'importance', direction: 'down' })"
+                >
+                  Priority ↓
+                </button>
+                <button type="button" class="secondary outline small" @click="editEstimate(task)">{{ estimateLabel(task) }}</button>
+              </span>
+            </span>
           </span>
         </TaskRow>
       </ul>
@@ -230,6 +296,80 @@ const estimateLabel = (task: Task) =>
   border-color: var(--pam-coral);
 }
 
+/* The row's body takes the room up to Edit, so the actions laid over it have that width to wrap in */
+.suggested-row :deep(.task-body) {
+  flex: 1;
+}
+
+/* The actions open over the reason, from its top, on a raised panel. When they need more height
+   than the reason has (on phones, where they wrap), they spill over the rows below, with a shadow,
+   like the taskbar sliding out over the page, rather than pushing those rows down. */
+.reason-area {
+  position: relative;
+}
+
+.row-actions {
+  position: absolute;
+  top: -0.2rem;
+  left: -0.4rem;
+  right: 0;
+  z-index: 2;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--pam-green-line);
+  border-radius: var(--pico-border-radius);
+  background: var(--pam-green-raised);
+  box-shadow: var(--pam-card-shadow);
+  /* Hidden, but kept focusable: opacity rather than display or visibility, so a Tab still lands
+     on the buttons and :focus-within then shows them. No pointer events while hidden, so a tap
+     on the reason never hits a button that isn't there to see. */
+  opacity: 0;
+  pointer-events: none;
+}
+
+.suggested-row.revealed .row-actions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* :focus-within rather than :focus-visible, so tabbing on through the row's buttons, or clicking
+   one, keeps them out. Touch screens keep :hover after a tap, so only real pointers use it. */
+@media (hover: hover) {
+  .suggested-row:hover .row-actions,
+  .suggested-row:focus-within .row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .actions-toggle {
+    display: none;
+  }
+}
+
+/* A tap focuses the button tapped on some phones, so only keyboard focus shows a row's actions
+   here; taps go through the selection instead */
+@media (hover: none) {
+  .suggested-row:has(:focus-visible) .row-actions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .suggested-row {
+    cursor: pointer;
+  }
+}
+
+/* Out of sight, like .sr-only: a sighted user taps the row itself */
+.actions-toggle {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
 /* The quick actions wrap onto more lines on narrow screens rather than overflowing */
 .quick-actions,
 .estimate-edit {
@@ -237,7 +377,6 @@ const estimateLabel = (task: Task) =>
   flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
-  margin: 0.15rem 0 0.25rem;
 }
 
 .estimate-edit input {
