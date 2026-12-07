@@ -1,4 +1,5 @@
-import { afterEach, describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
+import { nextTick } from 'vue'
 import { mount } from '@vue/test-utils'
 import UpcomingPanel from '../components/upcomingPanel.vue'
 import { createEmptyProject, type Project } from '../types/project'
@@ -349,33 +350,122 @@ describe('UpcomingPanel Suggested', () => {
     expect(rowButton(wrapper, 'Late', 'Not today').attributes('disabled')).toBeDefined()
     expect(row(wrapper, 'Late').find('.action-note').text()).toBe("It's overdue, so it can't wait until tomorrow")
     expect(row(wrapper, 'Today').find('.action-note').text()).toBe("It's due today, so it can't wait until tomorrow")
-    expect(rowButton(wrapper, 'Pinned', 'Not today').attributes('disabled')).toBeUndefined()
+    expect(rowButton(wrapper, 'Someday', 'Not today').attributes('disabled')).toBeUndefined()
     expect(rowButton(wrapper, 'Soon', 'Priority ↑').attributes('disabled')).toBeDefined()
     expect(rowButton(wrapper, 'Someday', 'Priority ↓').attributes('disabled')).toBeDefined()
   })
 
   it('edits the estimate in place, in hours', async () => {
     const wrapper = await suggested()
-    await rowButton(wrapper, 'Pinned', 'Estimate: 1 h').trigger('click')
-    const input = row(wrapper, 'Pinned').find<HTMLInputElement>('input')
-    expect(input.element.value).toBe('1')
+    await rowButton(wrapper, 'Someday', 'Estimate: 0.5 h').trigger('click')
+    const input = row(wrapper, 'Someday').find<HTMLInputElement>('input')
+    expect(input.element.value).toBe('0.5')
 
     await input.setValue('abc')
-    expect(row(wrapper, 'Pinned').find('[role="alert"]').exists()).toBe(true)
-    expect(rowButton(wrapper, 'Pinned', 'Save').attributes('disabled')).toBeDefined()
+    expect(row(wrapper, 'Someday').find('[role="alert"]').exists()).toBe(true)
+    expect(rowButton(wrapper, 'Someday', 'Save').attributes('disabled')).toBeDefined()
 
     await input.setValue('2,5')
-    await row(wrapper, 'Pinned').find('form').trigger('submit')
+    await row(wrapper, 'Someday').find('form').trigger('submit')
     await rowButton(wrapper, 'Soon', 'Add estimate').trigger('click')
     await row(wrapper, 'Soon').find('form').trigger('submit') // left blank: no estimate
-    await rowButton(wrapper, 'Someday', 'Estimate: 0.5 h').trigger('click')
-    await rowButton(wrapper, 'Someday', 'Cancel').trigger('click')
+    await rowButton(wrapper, 'Late', 'Add estimate').trigger('click')
+    await rowButton(wrapper, 'Late', 'Cancel').trigger('click')
 
     expect(wrapper.emitted<[Task, unknown]>('action')!.map(([t, action]) => [t.name, action])).toEqual([
-      ['Pinned', { action: 'estimate', effortMinutes: 150 }],
+      ['Someday', { action: 'estimate', effortMinutes: 150 }],
       ['Soon', { action: 'estimate', effortMinutes: null }],
     ])
-    expect(row(wrapper, 'Someday').find('form').exists()).toBe(false)
+    expect(row(wrapper, 'Late').find('form').exists()).toBe(false)
+  })
+
+  const actionTexts = (wrapper: ReturnType<typeof mount>, name: string) =>
+    row(wrapper, name).findAll('.row-actions button').map((b) => b.text())
+
+  it('gives a pinned row only Unpin, and the others the rest', async () => {
+    const wrapper = await suggested()
+    expect(actionTexts(wrapper, 'Pinned')).toEqual(['Unpin'])
+    expect(actionTexts(wrapper, 'Someday')).toEqual(['Do today', 'Not today', 'Priority ↑', 'Priority ↓', 'Estimate: 0.5 h'])
+  })
+
+  it('keeps hidden actions in the page, so a Tab still reaches them', async () => {
+    const wrapper = await suggested()
+    expect(row(wrapper, 'Someday').classes()).not.toContain('revealed')
+    expect(actionTexts(wrapper, 'Someday')).toHaveLength(5)
+  })
+
+  it('keeps the actions out while the estimate is being edited, until Save or Cancel', async () => {
+    const wrapper = await suggested()
+    await rowButton(wrapper, 'Someday', 'Estimate: 0.5 h').trigger('click')
+    expect(row(wrapper, 'Someday').classes()).toContain('revealed')
+    await rowButton(wrapper, 'Someday', 'Cancel').trigger('click')
+    expect(row(wrapper, 'Someday').classes()).not.toContain('revealed')
+  })
+
+  describe('on a touch screen', () => {
+    beforeEach(() => {
+      vi.stubGlobal('matchMedia', (query: string) => ({
+        matches: query === '(hover: none)',
+        media: query,
+        addEventListener() {},
+        removeEventListener() {},
+      }))
+    })
+    afterEach(() => vi.unstubAllGlobals())
+
+    // The rows showing their actions, selected or with the estimate editor open
+    const selected = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.findAll('li.task').filter((li) => li.classes('revealed')).map((li) => li.find('.task-name').text())
+    const expanded = (wrapper: ReturnType<typeof mount>, name: string) =>
+      row(wrapper, name).find('.actions-toggle').attributes('aria-expanded')
+
+    it('selects a row on a tap, moves the selection to the next row tapped, and clears it on a tap outside', async () => {
+      const wrapper = await suggested()
+      const toggle = row(wrapper, 'Soon').find('.actions-toggle')
+      expect(toggle.attributes('aria-controls')).toBe(row(wrapper, 'Soon').find('.row-actions').attributes('id'))
+      expect(toggle.attributes('aria-label')).toBe('Show actions for Soon')
+
+      await row(wrapper, 'Soon').find('.reason small').trigger('click')
+      expect(selected(wrapper)).toEqual(['Soon'])
+      expect(expanded(wrapper, 'Soon')).toBe('true')
+
+      await row(wrapper, 'Someday').find('.task-projects').trigger('click')
+      expect(selected(wrapper)).toEqual(['Someday'])
+      expect(expanded(wrapper, 'Soon')).toBe('false')
+
+      document.body.click()
+      await nextTick()
+      expect(selected(wrapper)).toEqual([])
+
+      await row(wrapper, 'Someday').trigger('click')
+      await row(wrapper, 'Someday').trigger('click')
+      expect(selected(wrapper)).toEqual([]) // a second tap puts them away
+    })
+
+    it("doesn't select a row on a tap on its check mark or name", async () => {
+      const wrapper = await suggested()
+      await row(wrapper, 'Soon').find('button.check').trigger('click')
+      await row(wrapper, 'Soon').find('.task-name').trigger('click')
+      expect(selected(wrapper)).toEqual([])
+      expect(wrapper.emitted('toggleTask')).toHaveLength(1)
+    })
+
+    it('clears the selection after Do today, and keeps it after a priority step', async () => {
+      const wrapper = await suggested()
+      await row(wrapper, 'Someday').trigger('click')
+      await rowButton(wrapper, 'Someday', 'Priority ↑').trigger('click')
+      expect(selected(wrapper)).toEqual(['Someday'])
+      await rowButton(wrapper, 'Someday', 'Do today').trigger('click')
+      expect(selected(wrapper)).toEqual([])
+    })
+
+    it('keeps the actions out while the estimate is being edited', async () => {
+      const wrapper = await suggested()
+      await row(wrapper, 'Someday').trigger('click')
+      await rowButton(wrapper, 'Someday', 'Estimate: 0.5 h').trigger('click')
+      await row(wrapper, 'Soon').trigger('click')
+      expect(selected(wrapper)).toEqual(['Soon', 'Someday']) // Someday's editor keeps it out too
+    })
   })
 })
 

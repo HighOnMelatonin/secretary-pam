@@ -4,6 +4,10 @@ import { daysFromToday, project, task } from '../support/factories'
 // on a phone. Settings are reset to the defaults before each test (cy.resetData).
 const suggested = () => cy.get('section.upcoming')
 const row = (name: string) => suggested().contains('li.task', name)
+// A row's actions show on hover or focus inside it. Cypress can't hover, so this tabs in, as a
+// keyboard user would. (Cypress's browser counts as a real pointer at every width, so the phone
+// run checks this too; tap-to-select on touch screens is covered by the unit tests.)
+const reveal = (name: string) => row(name).find('.row-actions button').first().focus()
 // Nothing on the page is wider than the screen, so it never scrolls sideways
 const fitsTheScreen = () =>
   cy.document().should((doc) => {
@@ -49,22 +53,32 @@ for (const [screen, width, height] of [
       suggested().contains('button', 'Suggested').should('have.attr', 'aria-pressed', 'true')
     })
 
-    it('pins a task to today, edits its estimate and greys out Not today on an overdue task', () => {
+    it('shows a row's actions only when wanted, edits its estimate, pins it to today and greys out Not today on an overdue task', () => {
+      row('Draft chapter').contains('button', 'Do today').should('not.be.visible')
+      reveal('Draft chapter')
+      row('Draft chapter').contains('button', 'Do today').should('be.visible')
+
+      reveal('Late report')
       row('Late report').contains('button', 'Not today').should('be.disabled')
       row('Late report').should('contain', "It's overdue, so it can't wait until tomorrow")
 
+      reveal('Draft chapter')
+      row('Draft chapter').contains('button', 'Estimate: 1.5 h').click()
+      row('Draft chapter').find('input').clear().type('3{enter}')
+      row('Draft chapter').contains('button', 'Estimate: 3 h').should('exist')
+      fitsTheScreen()
+
+      reveal('Draft chapter')
       row('Draft chapter').contains('button', 'Do today').click()
       suggested().contains('.group', 'Do nowww').should('contain', 'Draft chapter')
       row('Draft chapter').should('contain', 'Pinned to today')
-
-      row('Draft chapter').contains('button', 'Estimate: 1.5 h').click()
-      row('Draft chapter').find('input').clear().type('3{enter}')
-      row('Draft chapter').contains('button', 'Estimate: 3 h').should('be.visible')
+      // Pinned, so Unpin is all it offers
+      row('Draft chapter').find('.row-actions button').should('have.length', 1).and('have.text', 'Unpin')
       fitsTheScreen()
 
       // Saved, so still there after a reload
       cy.reload()
-      row('Draft chapter').should('contain', 'Pinned to today').contains('button', 'Estimate: 3 h')
+      row('Draft chapter').should('contain', 'Pinned to today').find('.row-actions button').should('have.text', 'Unpin')
     })
   })
 

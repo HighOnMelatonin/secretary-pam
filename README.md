@@ -63,7 +63,7 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
 - **Suggested**: the **By date / Suggested** switch on **Upcoming** (remembered in the browser) swaps the list by date for every open task ranked by what to do next (see [docs/priority-algorithm.md](docs/priority-algorithm.md)), under **Overdue**, **Do nowww** and **Do next**:
   - Each row says why it's there, such as *Due tomorrow*, *Unblocks 6 h of work* or *"Review" goes critical in 2 days unless this is done*. Rows are marked **pinned**, **no estimate** (counted as 2 hours) or **in a loop** (part of a loop of blocking tasks).
   - Tasks waiting on another task, or with a start date still to come, are left out, and a line under the list counts them. Do next shows its first 10, with **Show N more** for the rest.
-  - Quick actions on each row:
+  - Quick actions on each row, out of sight until wanted: on a computer they show while the row is hovered or has keyboard focus inside it; on a phone, tap a row to select it and show them, and tap it again, tap another row or tap outside the list to put them away. They open over the row's reason, so the rows never move. A pinned row shows only **Unpin**; the others show:
     - **Do today** pins the task to today, moving it to the end of Do nowww, and **Unpin** undoes that.
     - **Not today** starts it tomorrow. It's greyed out, with the reason beside it, on a task due today or overdue.
     - **Priority ↑ / ↓** moves its priority one level.
