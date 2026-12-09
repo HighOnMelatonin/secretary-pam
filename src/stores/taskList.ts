@@ -62,9 +62,10 @@ export const useTaskList = defineStore('taskList', () => {
     applyChanges(await api.taskAction(taskId, action, QUICK_ACTIONS[action.action]))
   }
 
-  // Saves the tasks into the project in one request (see api.importTasks)
-  async function importTasks(projectId: string, imported: Task[]) {
-    applyChanges(await api.importTasks(projectId, imported, 'task_import'))
+  // Saves the tasks into the project in one request (see api.importTasks): from a JSON export
+  // (task_import) or from Import tasks (roadmap_import)
+  async function importTasks(projectId: string, imported: Task[], action: 'task_import' | 'roadmap_import' = 'task_import') {
+    applyChanges(await api.importTasks(projectId, imported, action))
   }
 
   // The API also takes the task out of its projects and other tasks' relations, so the loaded

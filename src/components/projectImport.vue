@@ -159,7 +159,7 @@ function onClosed() {
 </script>
 
 <template>
-  <button ref="importButton" type="button" class="secondary outline import-button" @click="open">Import</button>
+  <button ref="importButton" type="button" class="secondary outline import-button" @click="open">Import project</button>
 
   <dialog
     ref="dialog"

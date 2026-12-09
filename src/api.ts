@@ -11,6 +11,7 @@ import type { Analytics, AnalyticsQuery } from '@/types/analytics'
 import type { GoogleAccount, SyncResult } from '@/types/google'
 import type { Changes, ProjectSave, TaskAction, TaskPatchSave, TaskSave } from '@/types/operations'
 import type { Project } from '@/types/project'
+import type { SuggestItem, SuggestResponse } from '@/types/roadmapSuggest'
 import type { UserSettings } from '@/types/settings'
 import type { Clash } from '@/types/rules'
 import type { Tag } from '@/types/tag'
@@ -130,6 +131,12 @@ export function taskAction(taskId: string, action: TaskAction, usage?: RequestAc
 // rules; nothing is saved if any of them clashes
 export function importTasks(projectId: string, tasks: Task[], action?: RequestAction) {
   return request<Changes>(`projects/${encodeURIComponent(projectId)}/import`, sendJson('POST', { tasks }), action)
+}
+
+// Import tasks' effort suggestions for the scope items (worker/roadmapSuggest.ts). Nothing is
+// stored, and the Worker doesn't count it as an action.
+export function suggestRoadmap(items: SuggestItem[]) {
+  return request<SuggestResponse>('roadmap/suggest', sendJson('POST', { items }))
 }
 
 export function remove(resource: keyof Resources, id: string, action?: RequestAction) {

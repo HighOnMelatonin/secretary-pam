@@ -28,6 +28,9 @@ export const USAGE_ACTIONS = [
   'task_reopen',
   'task_delete',
   'task_import',
+  // Import tasks, once per confirmed import: the import's own request on a project's page, or
+  // reported after the project form saved the tasks with the project (as project_create or edit)
+  'roadmap_import',
   'project_create',
   'project_edit',
   'project_delete',
@@ -62,6 +65,7 @@ export type UsageAction = (typeof USAGE_ACTIONS)[number]
 export const isUsageAction = (value: unknown): value is UsageAction =>
   (USAGE_ACTIONS as readonly unknown[]).includes(value)
 
-// Actions that happen only in the browser, so the app reports them with POST /api/usage
-export const CLIENT_ONLY_ACTIONS = ['export'] as const satisfies readonly UsageAction[]
+// Actions the app reports with POST /api/usage: an export happens only in the browser, and an
+// import from the project form is saved by a request already counted as the project save
+export const CLIENT_ONLY_ACTIONS = ['export', 'roadmap_import'] as const satisfies readonly UsageAction[]
 export type ClientOnlyAction = (typeof CLIENT_ONLY_ACTIONS)[number]

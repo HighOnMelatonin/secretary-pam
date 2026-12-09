@@ -19,6 +19,7 @@ import {
   type State,
 } from '@/types/operations'
 import type { Project } from '@/types/project'
+import type { SuggestItem, SuggestResponse } from '@/types/roadmapSuggest'
 import { describeLoop } from '@/types/rules'
 import { DEFAULT_SETTINGS, type UserSettings } from '@/types/settings'
 import type { Tag } from '@/types/tag'
@@ -58,6 +59,10 @@ export function fakeApi(
     telegramCodes: [] as { code: string; timeZone: string }[],
     // What GET /api/analytics answers; an empty range for the dates asked when not set
     analytics: null as Analytics | null,
+    // What POST /api/roadmap/suggest answers for the items sent ('unavailable' answers 503, as the
+    // Worker does when the model fails; none suggests nothing), and the items each request sent
+    suggest: null as ((items: SuggestItem[]) => SuggestResponse) | 'unavailable' | null,
+    suggested: [] as SuggestItem[][],
     fetch: vi.fn(async (url: string, init?: RequestInit) => {
       const method = init?.method ?? 'GET'
       api.requests.push(`${method} ${url}`)
@@ -68,6 +73,12 @@ export function fakeApi(
       }
 
       if (url === '/api/usage') return new Response(null, { status: 204 })
+      if (url === '/api/roadmap/suggest') {
+        const { items } = JSON.parse(init!.body as string) as { items: SuggestItem[] }
+        api.suggested.push(items)
+        if (api.suggest === 'unavailable') return Response.json({ error: 'Suggestions are not available right now' }, { status: 503 })
+        return Response.json(api.suggest ? api.suggest(items) : { suggestions: [], complete: true })
+      }
       if (url.startsWith('/api/analytics')) {
         const params = new URL(url, 'http://localhost').searchParams
         return Response.json(api.analytics ?? emptyAnalytics(params.get('from')!, params.get('to')!, params.get('tz')!))
@@ -117,9 +128,9 @@ export function fakeApi(
         return applyPlan(() => planTaskSave(data, body), { tasks: [body.task], projects: [] })
       }
       if (resource === 'projects') {
-        if (!('project' in body)) return Response.json({ error: 'Body must be { project, dueDates? }' }, { status: 400 })
+        if (!('project' in body)) return Response.json({ error: 'Body must be { project, dueDates?, newTasks? }' }, { status: 400 })
         expect(body.project.id).toBe(id)
-        return applyPlan(() => planProjectSave(data, body), { tasks: [], projects: [body.project] })
+        return applyPlan(() => planProjectSave(data, body), { tasks: body.newTasks ?? [], projects: [body.project] })
       }
 
       expect(body.id).toBe(id)

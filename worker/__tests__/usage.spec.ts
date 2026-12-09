@@ -145,6 +145,18 @@ describe('POST /api/usage', () => {
     expect(await tally()).toEqual([['web-desktop', 'export', 2]])
   })
 
+  // Import tasks in the project form saves its tasks with the project, counted as the project save
+  it('counts an import made in the project form', async () => {
+    expect((await send('POST', 'usage', { action: 'roadmap_import' }, { 'X-Pam-Client': 'web-mobile' })).status).toBe(204)
+    expect(await tally()).toEqual([['web-mobile', 'roadmap_import', 1]])
+  })
+
+  it('counts an import on the project page as roadmap_import', async () => {
+    await send('PUT', 'projects/p', { project: { ...createEmptyProject(), id: 'p', name: 'Thesis' } })
+    await send('POST', 'projects/p/import', { tasks: [task()] }, { 'X-Pam-Client': 'web-desktop', 'X-Pam-Action': 'roadmap_import' })
+    expect(await tally()).toContainEqual(['web-desktop', 'roadmap_import', 1])
+  })
+
   it('refuses any other action, another method, and a request that is not signed in', async () => {
     expect((await send('POST', 'usage', { action: 'task_create' })).status).toBe(400)
     expect((await send('POST', 'usage', {})).status).toBe(400)

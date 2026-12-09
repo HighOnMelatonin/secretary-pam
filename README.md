@@ -6,6 +6,7 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
 
 - [Pam](#pam)
   - [Features](#features)
+    - [Import tasks](#import-tasks)
   - [Tech stack](#tech-stack)
   - [Design](#design)
     - [Palette](#palette)
@@ -27,6 +28,7 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
   - [Deploying to Cloudflare](#deploying-to-cloudflare)
     - [First-time setup](#first-time-setup)
     - [Deploying](#deploying)
+    - [Workers AI](#workers-ai)
     - [Google Calendar](#google-calendar)
     - [Password reset](#password-reset)
     - [Telegram bot](#telegram-bot)
@@ -47,8 +49,9 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
 - **Task lookup** in the header, on every page: type part of a task's name (any case) and, once you pause, it lists the matching tasks, unfinished first, with their projects (or **Unassigned**), due date and a **done** mark on completed ones. Choose one to open its page.
 - **Calendar** (`/calendar`, linked from **Calendar** in the header, with **Projects** leading back) shows a month of unfinished tasks on their due dates, [errands](#errands) on the days they're planned for (today, once one has rolled over) as dashed, unfilled chips marked ◦, and live projects' delivery dates as flags. Each is a chip in the colour of its tag (a task takes the first tag of the first live project it's in; untagged things are grey), with cream or green text, whichever reads better, and links to its page. A day shows up to three chips, then **+N more** to expand it. Overdue chips get a coral ring, and today a cream ring, as on a project's timeline. **‹**, **Today** and **›** move between months, and the month is kept in the address (`?month=2026-11`), so going back after an edit returns to it and the link can be shared. The week can start on Monday or Sunday (remembered in the browser), and the chips can be filtered by tag. Below the grid, **No due date** opens the tasks that have none. On phones the grid is compact, with a dot per item, and tapping a day lists its tasks below with their check marks, **Edit** buttons and projects. Completed tasks and archived projects aren't shown. It is view-only for now: dates are changed in the forms.
 - **Project pages** (`/projects/:id`) use the whole screen for one project: its details and progress, its timeline, every task with its description, and its reference links.
-- **Export** on a project's page copies its tasks for sharing. It only reads the project, never changes it, and works entirely in the browser. Choose **Markdown** (a checklist, for notes apps, GitHub and chat apps), **Plain text**, **CSV** (for Excel, Google Sheets or Numbers) or **JSON** (structured data, in the `pam-project-export` format that **Import** reads), and whether to include completed tasks (off at first). A preview shows exactly what you'll get; then **Copy** puts it on the clipboard, or **Download** saves it as `<project>-tasks-<date>.<md|txt|csv|json>`. An export has the project's name and delivery date, then each task's name, due date, priority, whether it's done and its description, in the project's order; relations, tags and links are left out. CSV files start with a byte order mark so Excel reads accents and other scripts correctly (copied CSV leaves it out, so it doesn't stick to the first cell when pasted), and any cell starting with `=`, `+`, `-` or `@` gets a `'` in front so a spreadsheet can't run it as a formula.
-- **Import** on a project's page reads a JSON export back in, to update the project's tasks: choose the `.json` file, or paste its text. Before anything is saved it lists what the file would do. **New tasks** are added to the end of the project. A file task with the id of one of the project's tasks, or failing that the same name (ignoring case), is a **duplicate**. If its details are identical it's left alone. Otherwise both versions are shown side by side, with only the fields that differ, and you choose **Keep current** or **Use imported** for each (or **Keep all current** / **Use all imported**); **Import** stays off until every duplicate has a choice. Only the exported fields (name, due date, priority, done, description) are imported, so a task keeps its relations and other projects. A task whose id belongs to a task in another project is imported as a separate copy rather than changing that task. Everything is saved in one request under the usual rules, so if any task would be due after the project's delivery date, nothing is saved, and the dialog says which task and keeps your choices. Fields a hand-written file leaves out get a new task's defaults; anything malformed is refused with the task's number and what's wrong.
+- **Export** on a project's page copies its tasks for sharing. It only reads the project, never changes it, and works entirely in the browser. Choose **Markdown** (a checklist, for notes apps, GitHub and chat apps), **Plain text**, **CSV** (for Excel, Google Sheets or Numbers) or **JSON** (structured data, in the `pam-project-export` format that **Import project** reads), and whether to include completed tasks (off at first). A preview shows exactly what you'll get; then **Copy** puts it on the clipboard, or **Download** saves it as `<project>-tasks-<date>.<md|txt|csv|json>`. An export has the project's name and delivery date, then each task's name, due date, priority, whether it's done and its description, in the project's order; relations, tags and links are left out. CSV files start with a byte order mark so Excel reads accents and other scripts correctly (copied CSV leaves it out, so it doesn't stick to the first cell when pasted), and any cell starting with `=`, `+`, `-` or `@` gets a `'` in front so a spreadsheet can't run it as a formula.
+- **Import project** on a project's page reads a JSON export back in, to update the project's tasks: choose the `.json` file, or paste its text. Before anything is saved it lists what the file would do. **New tasks** are added to the end of the project. A file task with the id of one of the project's tasks, or failing that the same name (ignoring case), is a **duplicate**. If its details are identical it's left alone. Otherwise both versions are shown side by side, with only the fields that differ, and you choose **Keep current** or **Use imported** for each (or **Keep all current** / **Use all imported**); **Import** stays off until every duplicate has a choice. Only the exported fields (name, due date, priority, done, description) are imported, so a task keeps its relations and other projects. A task whose id belongs to a task in another project is imported as a separate copy rather than changing that task. Everything is saved in one request under the usual rules, so if any task would be due after the project's delivery date, nothing is saved, and the dialog says which task and keeps your choices. Fields a hand-written file leaves out get a new task's defaults; anything malformed is refused with the task's number and what's wrong.
+- **Import tasks** turns a markdown roadmap into the project's tasks, with a gate task between phases, effort suggestions from an LLM and dates spread up to the delivery date. It's at the bottom of the task list on a project's page, and below **Select task** in the project form, new or edited. Nothing is saved until you confirm. See [Import tasks](#import-tasks).
 - **Task pages** (`/tasks/:id`) show a task's status, priority, due date and description, the projects it is in, and its related tasks. Relations are shown from both sides, so if A blocks B, B's page says it is blocked by A.
 - **Projects** have a name, description, delivery date, priority, any number of tags, tasks and reference links.
 - **Taskbar** hidden on the left edge of the screen. Hover over it to slide it out over the page, with buttons for **Tags**, **Add task** and **Add project**. On phones and other touch screens these are behind a **+** button in the bottom-right corner instead.
@@ -98,6 +101,54 @@ It is a Vue app that runs on Cloudflare: a single Worker serves the app and a sm
 - **Tasks** have a name, description, due date, priority, completed flag and relations to other tasks (blocks, blocked by, subtask of, parent of, related to). A task can be assigned to several projects, from either the project form or the task form. A task can't be due after the delivery date of a project it's in: once both dates are set, either form points out the clash, offers to extend the project's deadline or move the task's due date, and won't add the task or save until it's fixed.
 - **Estimates and start dates** (the first step towards suggesting what to do next, see [docs/priority-algorithm.md](docs/priority-algorithm.md)): the task form has an optional **Estimate (hours)**, decimals allowed and saved to the minute, and an optional **Start date**, which can't be after the due date. When the estimate is more than the working time from the start date (or today, if that's later) to the due date, the form says how much time there is, but still saves. An estimate over 3 hours gets a hint to break the task into smaller ones, linked as subtasks; it doesn't stop the save. Working time comes from each weekday's capacity in the account's settings: 8 hours Monday to Friday and none at the weekend until changed (changed on the **Settings** page). Moving a due date from the project form, an import or a Google Calendar sync moves a start date it passes back to the new due date, since those don't show start dates.
 - **Blocking loops are refused**: a task can't end up blocking itself through other tasks (A blocks B, B blocks C, C blocks A), whichever task each relation was added to. The task form names the tasks in the loop and won't save until a relation is removed, and the API refuses such a save with `400`. Loops saved before this check don't stop saves that leave them as they are.
+
+### Import tasks
+
+**Import tasks** reads a markdown roadmap into tasks. It needs the project's delivery date, since tasks are dated from today up to it: with none, or one that has passed, the button is off and says why. Choose a `.md` file or paste the text, then review the tasks in a table before anything is saved.
+
+**The format.** Each `##` heading is a **phase**, in file order; anything before the first `##` is ignored. In a phase, the bullets under a line starting `**Scope` (such as `**Scope**` or `**Scope — goals**`; a phase can have several) are its **tasks**, and the bullets under `**Done when**` are what has to be true before the next phase starts. `**Done when:** text` on one line is a single item. `**Out of scope:**` and its bullets are left out, and so are the bullets under any other bold line. A phase with no `**Scope` line takes all its bullets as tasks. Sub-bullets stay with the bullet above, in its description. A title over 80 characters is split at its first full stop or colon, and the rest becomes the description; nothing is dropped. Emphasis is stripped from titles, `###` headings stay inside their phase, and code blocks are skipped.
+
+```markdown
+## v1 — Core tracking
+**Scope**
+- Log every expense from the bot
+- Monthly summary page
+  - totals per category
+**Done when**
+- A month logged without the spreadsheet
+**Out of scope:** shared accounts
+
+## v2 — Budgets
+**Scope — limits**
+- Monthly budget per category
+**Done when:** Two months with no false alarms
+
+## Decisions
+- SGD only
+```
+
+This gives *v1 · Log every expense from the bot*, *v1 · Monthly summary page* (its description *- totals per category*), the gate *v1: done when*, *v2 · Monthly budget per category* and the gate *v2: done when*. Decisions isn't a phase.
+
+**Skip list.** Headings starting with `Rules`, `Decisions` or `Open` (ignoring case, so *Open questions* too) aren't phases. The list is editable at the top of the preview, and changing it reads the roadmap again.
+
+**Tasks and gates.** Each task's name starts with its phase's label: `vN` if the heading has one, or else the heading up to its first `—` (*v1 · Log every expense*). Each phase with done-when items gets one **gate** task, *v1: done when*, whose description lists them, with half an hour's effort to check them. The gate is **blocked by** every task in its phase and **blocks** every task in the next, so a phase's work can't start until the previous phase is checked. Tasks within a phase don't block each other. A phase with no done-when items has no gate, and its tasks, and the next phase's, wait for the last gate before it. There are no parent tasks for phases, since the forecast would count a parent's effort and its subtasks' twice.
+
+**Duplicates.** A task whose title matches one already in the project, ignoring case, punctuation, spacing and the `v1 · ` label, is greyed out as *already exists — skipped*. It's never created or changed, but a gate that would have been blocked by it, or would have blocked it, is related to the existing task instead.
+
+**Selection.** Every row has a check box, ticked unless it's a duplicate, and each phase and the whole list have one to tick or untick all their rows. Unticked rows aren't created and aren't counted in the dates or the capacity figure. Unticking a gate removes that boundary: the next phase no longer waits for anything from this one, as its row says. A phase with nothing ticked is skipped, and the gate before it holds up the phase after it. **Confirm** is off with nothing ticked.
+
+**Dates.** Tasks are spread over the working days (days with hours in your [settings](#features)) from today to the delivery date, in phase order. Each phase gets a share of the days in proportion to the effort of its ticked rows, with an unestimated task counting as 2 h. A phase's gate is due on its last day, and the next phase starts on or after it. Each phase's tasks are dated one of two ways, chosen per phase in the preview:
+
+- **Parallel** (the default): every task starts on the phase's first day and is due the working day before the gate (the gate's day if the phase has only one), and [Suggested](#features) decides the order.
+- **Sequential**: the tasks share the phase one after another, in file order, each in proportion to its effort.
+
+No date is before today or after the delivery date, and no task is due before it starts. The dates are worked out again after every change: an estimate, a tick, a split, a mode or the skip list. If the ticked work is more than the hours your settings give you in that time, the preview says how many hours a working day it would take. It doesn't count your other projects, and nothing is changed for it.
+
+**Effort suggestions.** After the roadmap is read, the titles and descriptions of the tasks it would create (not duplicates, gates, or anything else in the file, since sections such as Rules or Done when may hold personal figures) go to an LLM on Workers AI for an estimate each, in hours, and for one over 3 hours a split into smaller tasks. Estimates show in italics with **AI** until you **Accept** or change them. A split is offered under its row: **Accept split** puts its pieces in the row's place, in the same phase, ticked or not as the row was and with its relations, each with *Part of: …* and the row's description; **Reject** keeps the row. The LLM can only fill in an estimate or offer a split for a row it was sent, never add, drop or reorder phases or gates, and anything malformed in its answer is dropped. If it fails or takes over 30 seconds, the import works as usual, unestimated, and the preview says suggestions weren't available. Nothing the LLM says is stored unless you confirm the task it's on. The model and prompt are in `worker/roadmapPrompt.ts` (see [Workers AI](#workers-ai)).
+
+**Confirm.** On a project's page, **Confirm** saves every ticked task and its relations in one request, under the same rules as any task save, so if one is refused (for example, due after the delivery date) nothing is saved and its row says why. In the project form, **Confirm** adds the tasks to the form's task list, marked *new*; they're saved with the project when you press **Add** or **Save**, in the same request, and **Cancel** drops them. **Cancel** in the preview discards everything.
+
+Imported tasks are ordinary tasks, so [history](#history) records them as any others. In the analytics, a large import right after a project is created counts as **planned** under the [time-window rule](#change-tracking) (within 24 hours of the project's creation), and an import into an older project counts as tasks **added later**.
 
 ## Tech stack
 
@@ -198,7 +249,8 @@ src/
     telegramSettings.vue  the settings page's Telegram section: Connect, the brief's time and time zone, Disconnect
     projectTile.vue   one project on the dashboard; expands into a preview
     projectExport.vue the Export button and dialog on a project's page: format, preview, Copy and Download
-    projectImport.vue the Import button and dialog on a project's page: the file, new tasks, and a choice per duplicate
+    projectImport.vue the Import project button and dialog on a project's page: the file, new tasks, and a choice per duplicate
+    roadmapImport.vue the Import tasks button and dialog, on a project's page and in the project form: the roadmap, the preview table and Confirm
     project.vue       create/edit a project
     task.vue          create/edit a task, including which projects it is in, its estimate and start date
     tags.vue          add, rename, recolour and delete tags
@@ -217,7 +269,9 @@ src/
                       and the sentence type every reason, brief and refusal uses (sentence.ts), what the
                       Telegram routes answer and their limits (telegram.ts), the bot's lookups over the
                       prioritisation and forecast (lookups.ts), and the clients and action names that history
-                      and usage counts use (usage.ts), and what the analytics view shows (analytics.ts)
+                      and usage counts use (usage.ts), and what the analytics view shows (analytics.ts),
+                      and Import tasks: reading a roadmap (roadmap.ts), its tasks, gates and relations
+                      (roadmapPlan.ts), the LLM's suggestions (roadmapSuggest.ts) and the dates (roadmapDates.ts)
   api.ts              client for the Worker API, including signing in
   __tests__/          unit tests
 worker/
@@ -231,6 +285,8 @@ worker/
                       that log who made them, and deleting an account with its history
   usage.ts            counting the actions each account takes, and the POST /api/usage route
   settings.ts         the /api/settings routes: reading and saving settings, preset changes and the preview
+  roadmapSuggest.ts   the POST /api/roadmap/suggest route: Import tasks' effort suggestions from Workers AI
+  roadmapPrompt.ts    the model and everything it's told for those suggestions, in one place to tune
   jsonChunks.ts       passing many rows to D1 in a few statements, as JSON
   googleCalendar.ts   Google's OAuth and Calendar API: tokens, the calendar list, batched event lists,
                       and what a task takes from an event
@@ -330,7 +386,7 @@ The reply lists every task and project the save changed, and `applyChanges` (`sr
 | `POST /api/auth/forgot` | Email a reset link for `{ email }` if it has an account; `204` either way (`429` after 3 requests for the email within an hour, `503` until password reset is set up) |
 | `POST /api/auth/reset` | Set the password from a reset link's `{ token, password }`, signing out every device; `204`, or `400` if the link expired or was used |
 | `GET /api/projects` | All projects |
-| `PUT /api/projects/:id` | Create or update the project from `{ project, dueDates? }`; returns the changed `{ tasks, projects }` (`409` for a date clash) |
+| `PUT /api/projects/:id` | Create or update the project from `{ project, dueDates?, newTasks? }`; returns the changed `{ tasks, projects }` (`409` for a date clash). `newTasks` are whole tasks to create with it, from [Import tasks](#import-tasks) in the form: each must be new (`400` otherwise) and in `project.taskIds`, and they're saved with the project or not at all |
 | `DELETE /api/projects/:id` | Delete the project |
 | `POST /api/projects/:id/import` | Create or update each task in `{ tasks }` and add the new ones to the end of the project, all in one transaction; returns the changed `{ tasks, projects }` (`409` for a date clash, which saves none of them) |
 | `GET /api/tasks` | All tasks |
@@ -358,7 +414,8 @@ The reply lists every task and project the save changed, and `applyChanges` (`sr
 | `DELETE /api/telegram` | Unlink the chat, telling it so; `204` |
 | `POST /api/telegram/webhook` | Where Telegram sends the bot's updates. No session: it needs the `X-Telegram-Bot-Api-Secret-Token` header to be `TELEGRAM_WEBHOOK_SECRET` (`401` otherwise), and answers `200` to everything else, even when an update can't be handled |
 | `GET /api/analytics?tz=&from=&to=&projectId=` | The analytics view's three metrics (`Analytics` in `src/types/analytics.ts`) over history: weekly series (weeks from Monday, every week in the range included) and per-project totals for tasks completed and reopened, deadlines met (tasks, and projects completed) and deadline extensions. `tz` is the browser's IANA time zone and is required; `from` and `to` are local `YYYY-MM-DD` dates, by default the last 12 weeks up to today, at most 731 days apart; `projectId` keeps one project. `400` if any is malformed. See [Analytics](#analytics) |
-| `POST /api/usage` | Count `{ action }`, an action that happens only in the browser (for now only `export`), as the signed-in account's; `204` (`400` for any other action). See [Usage](#usage) |
+| `POST /api/roadmap/suggest` | Effort suggestions for [Import tasks](#import-tasks) from `{ items }`, up to 500 `{ title, description? }`: `{ suggestions, complete }`, each suggestion `{ index, effortMinutes, split }` with `split` a list of `{ title, effortMinutes }` or `null`. Items with no usable answer are left out, and `complete` is then `false`. Stores nothing and isn't counted in [usage](#usage). `503` when the model fails for every item |
+| `POST /api/usage` | Count `{ action }`, an action the app reports itself (`export`, or `roadmap_import` for an import saved by the project form), as the signed-in account's; `204` (`400` for any other action). See [Usage](#usage) |
 | `GET /api/events?projectId=&since=` | The account's change tracking events (`LoggedEvent` in `src/types/events.ts`), oldest first. `projectId` keeps one project's events; `since` (a `YYYY-MM-DD` date or a UTC timestamp) keeps those at or after it. Both are optional (`400` if malformed) |
 
 Tasks imported from Google Calendar have `googleAccount`, the account's email. Only the sync sets it: a task save keeps the stored one, whatever the body says.
@@ -497,11 +554,11 @@ Migration `0014` recreated the `tasks` triggers with `kind`, `recurrence` and `n
 
 **What's counted:** every successful (`2xx`) request that isn't a `GET` and is signed in, once its response is known. The count is written after the response is sent (`ctx.waitUntil`), so it never holds up or fails the request; a count that can't be written is dropped. And the Telegram bot's commands and buttons that do something: Done, Not today, the priority, due date and estimate buttons under `/add`, `/add`, `/desc`, `/stop`, `/brief` and `/quickwins`, and for errands `/errand`, **Done** under an errand, and **Today**, **Tomorrow**, a picked date and **Drop** under a carried-over one (not the **Pick date** press itself, which only asks). Copying or downloading an export happens only in the browser, so the app reports it with `POST /api/usage`.
 
-**What isn't:** reading (`GET`), moving around the app, and refused or failed requests; the sign-in routes (`/api/auth`, including signing out and password reset); `POST /api/settings/preview`, which only shows what a change would do; anything the app or Worker does on its own, which the app marks with `X-Pam-Action: auto` (for now, the sync after coming back from connecting a Google account); the scheduled morning brief; and the bot's lookups (`/next`, `/today`, `/tasks`, `/late`, `/offtrack`, `/help`, Next, a project's button), and a press that changes nothing because the task was done or deleted.
+**What isn't:** reading (`GET`), moving around the app, and refused or failed requests; the sign-in routes (`/api/auth`, including signing out and password reset); `POST /api/settings/preview`, which only shows what a change would do; `POST /api/roadmap/suggest`, which only suggests estimates; anything the app or Worker does on its own, which the app marks with `X-Pam-Action: auto` (for now, the sync after coming back from connecting a Google account); the scheduled morning brief; and the bot's lookups (`/next`, `/today`, `/tasks`, `/late`, `/offtrack`, `/help`, Next, a project's button), and a press that changes nothing because the task was done or deleted.
 
 **Client:** `web-desktop` or `web-mobile` from the app's `X-Pam-Client` header (as in [History](#history)), `telegram` for the bot, and `unknown` for a request without a known one.
 
-**Action:** the app's `X-Pam-Action` header, a name from `USAGE_ACTIONS` in `src/types/usage.ts`, such as `task_create`, `task_complete`, `quick_action_pin`, `google_sync` or `export`. The stores name each request in the API client (`src/api.ts`), since they know whether a save makes a task, edits it or ticks it off. A request without a known name is counted as its method and route, such as `PUT tasks` or `POST tasks/action`, so nothing goes uncounted. The bot's presses use the same names as the app's (Done is `task_complete`), plus `bot_stop`, `bot_brief` and `bot_quickwins`. Errands have their own names, from the app and the bot alike: `errand_create`, `errand_complete`, `errand_reschedule` (a new planned day) and `errand_drop` (deleting one); reopening one is still `task_reopen`.
+**Action:** the app's `X-Pam-Action` header, a name from `USAGE_ACTIONS` in `src/types/usage.ts`, such as `task_create`, `task_complete`, `quick_action_pin`, `google_sync` or `export`. The stores name each request in the API client (`src/api.ts`), since they know whether a save makes a task, edits it or ticks it off. A request without a known name is counted as its method and route, such as `PUT tasks` or `POST tasks/action`, so nothing goes uncounted. The bot's presses use the same names as the app's (Done is `task_complete`), plus `bot_stop`, `bot_brief` and `bot_quickwins`. [Import tasks](#import-tasks) is `roadmap_import`, once per confirmed import: the import's request on a project's page, or reported through `POST /api/usage` after the project form saves the tasks (that save itself is `project_create` or `project_edit`). Errands have their own names, from the app and the bot alike: `errand_create`, `errand_complete`, `errand_reschedule` (a new planned day) and `errand_drop` (deleting one); reopening one is still `task_reopen`.
 
 ### Saved queries
 
@@ -568,6 +625,12 @@ Commit `wrangler.jsonc` after adding the ids. The Worker creates the tables in e
 - **From Git:** connect the repository under Workers & Pages → Create → Workers → Import a repository. Use a Worker, not a Pages project. Set the build command to `pnpm run build` and the deploy command to `pnpm exec wrangler deploy`. Pushes to the production branch deploy the live site. Pushes to other branches create Preview deployments with their own URLs.
 
 The `packageManager` field in `package.json` makes Cloudflare's build use pnpm 10. pnpm 9 can't read this project's `pnpm-workspace.yaml`.
+
+### Workers AI
+
+[Import tasks](#import-tasks) asks Workers AI for its effort suggestions, through the `AI` binding in `wrangler.jsonc` (for production and Preview deploys alike). Nothing needs setting up: the binding is enough. The model is **`@cf/meta/llama-3.3-70b-instruct-fp8-fast`** (Llama 3.3 70B in its fast fp8 form), chosen for short structured answers and kept to a JSON schema by JSON mode. It, its instructions, the request and the answer's shape are all in `worker/roadmapPrompt.ts`, to tune or swap for another text model with JSON mode. Suggestions use Workers AI's paid usage beyond the free daily allowance.
+
+Workers AI always runs on Cloudflare, even under `pnpm dev`, so suggestions there need `pnpm exec wrangler login`; without it the preview says suggestions weren't available and the import works as usual. The tests never call it: `remoteBindings: false` in `vitest.config.ts` keeps them offline, and they replace the model call.
 
 ### Google Calendar
 
@@ -686,6 +749,7 @@ Built so far, oldest first. [Features](#features) describes each in full.
 - **Telegram companion bot** ([docs/telegram-bot.md](docs/telegram-bot.md)), for messages from Pam: linking a chat from the settings page, the morning brief, the buttons and commands, adding tasks from the chat, and the lookups (`/tasks`, `/late`, `/offtrack`, `/quickwins`).
 - **Errands and the Today list**: personal to-dos in no project, which roll over, can repeat and have checklists, on the **Today** view of Upcoming, the calendar and in the Telegram bot, kept out of the ranking and taken out of each day's hours first in the forecast (see [Errands](#errands)).
 - **Analytics, first three metrics** (December 2026): tasks done per week, deadlines met and deadline extensions, from history, on the `/analytics` page (see [Analytics](#analytics)).
+- **Import tasks** (December 2026): a markdown roadmap into tasks, with gate tasks between phases, LLM effort suggestions and splits, dates spread up to the delivery date, and a preview to choose from (see [Import tasks](#import-tasks)).
 
 ### Planned
 

@@ -2,10 +2,15 @@
 // Component to create or edit the details of a single project. None of its tasks can be due
 // after its delivery date: each clash offers to extend the delivery date or move the task's due
 // date (saved with the project), and blocks saving until one is fixed.
+//
+// Import tasks adds tasks from a markdown roadmap. They're new, so they're only kept here, marked
+// new, until the project is saved: they go with it in the same request, and Cancel drops them.
 import { computed, ref, toRaw, watch } from 'vue'
 import { PRIORITIES, type Task } from '@/types/task'
 import { completionStatus, createEmptyProject, isPastDeadline, resolveTasks, type Project } from '@/types/project'
 import type { Tag } from '@/types/tag'
+import type { UserSettings } from '@/types/settings'
+import RoadmapImport from './roadmapImport.vue'
 import TagPicker from './tagPicker.vue'
 import {
   isSafeUrl,
@@ -21,11 +26,14 @@ const props = defineProps<{
   tags?: Tag[] // all tags, to choose the project's tags from
   createTag?: (name: string) => Promise<Tag> // saves a new tag from the [+] beside the tags
   taskDueDates?: Record<string, string> // task due dates to start out moved, by task id
+  newTasks?: Task[] // imported tasks to start out with, as when a save failed
+  capacity?: UserSettings['capacityMinutes'] // for Import tasks' dates
 }>()
 
 const emit = defineEmits<{
-  // taskDueDates: new due dates for the tasks whose due dates were moved, by task id
-  save: [project: Project, taskDueDates: Record<string, string>]
+  // taskDueDates: new due dates for the tasks whose due dates were moved, by task id;
+  // newTasks: the imported tasks to create with it
+  save: [project: Project, taskDueDates: Record<string, string>, newTasks: Task[]]
   cancel: []
 }>()
 
@@ -35,19 +43,23 @@ const copyOf = (project?: Project): Project =>
 // Edits happen on a copy so the original is only changed when saved
 const draft = ref<Project>(copyOf(props.project))
 const taskDueDates = ref<Record<string, string>>({ ...props.taskDueDates })
+const newTasks = ref<Task[]>(structuredClone(toRaw(props.newTasks ?? [])))
 watch(
   () => props.project,
   (project) => {
     draft.value = copyOf(project)
     taskDueDates.value = { ...props.taskDueDates }
+    newTasks.value = structuredClone(toRaw(props.newTasks ?? []))
   },
 )
 
 const isNew = computed(() => !props.project)
 
-// Tasks
-const projectTasks = computed(() => resolveTasks(draft.value, props.tasks ?? []))
-const status = computed(() => completionStatus(draft.value, props.tasks ?? []))
+// Tasks, the imported ones included
+const knownTasks = computed(() => [...(props.tasks ?? []), ...newTasks.value])
+const projectTasks = computed(() => resolveTasks(draft.value, knownTasks.value))
+const status = computed(() => completionStatus(draft.value, knownTasks.value))
+const isNewTask = (id: string) => newTasks.value.some((t) => t.id === id)
 const linkableTasks = computed(() =>
   (props.tasks ?? []).filter((t) => !draft.value.taskIds.includes(t.id)),
 )
@@ -82,6 +94,27 @@ function addTask() {
 function removeTask(id: string) {
   draft.value.taskIds = draft.value.taskIds.filter((taskId) => taskId !== id)
   delete taskDueDates.value[id]
+  // An imported task that's removed is never created, so the others mustn't point at it
+  if (isNewTask(id)) {
+    newTasks.value = newTasks.value
+      .filter((t) => t.id !== id)
+      .map((t) => (t.relations.some((r) => r.taskId === id) ? { ...t, relations: t.relations.filter((r) => r.taskId !== id) } : t))
+  }
+}
+
+// Confirm in Import tasks: the tasks join the project here, to be saved with it
+function addImported(tasks: Task[]) {
+  newTasks.value = [...newTasks.value, ...tasks]
+  draft.value.taskIds.push(...tasks.map((t) => t.id))
+}
+
+// An imported task with a moved due date gets it in place, since it isn't saved yet, and a start
+// date the move passes moves back with it
+function withMovedDate(task: Task): Task {
+  const dueDate = taskDueDates.value[task.id] ?? task.dueDate
+  const moved = { ...task, dueDate }
+  if (moved.startDate !== undefined && dueDate !== null && moved.startDate > dueDate) moved.startDate = dueDate
+  return moved
 }
 
 // Reference links
@@ -110,18 +143,24 @@ function removeLink(index: number) {
 function save() {
   if (!canSave.value) return
   draft.value.name = draft.value.name.trim()
-  // Only the tasks the project ends up with are moved
-  const moved = Object.fromEntries(Object.entries(taskDueDates.value).filter(([id]) => draft.value.taskIds.includes(id)))
-  emit('save', structuredClone(toRaw(draft.value)), moved)
+  // Only the tasks the project ends up with are moved, and imported ones take their date with them
+  const created = newTasks.value.map(withMovedDate)
+  const moved = Object.fromEntries(
+    Object.entries(taskDueDates.value).filter(([id]) => draft.value.taskIds.includes(id) && !isNewTask(id)),
+  )
+  // Plain copies: the tasks' relations are still reactive arrays, which structuredClone can't copy
+  emit('save', structuredClone(toRaw(draft.value)), moved, JSON.parse(JSON.stringify(created)) as Task[])
   if (isNew.value) {
     draft.value = createEmptyProject()
     taskDueDates.value = {}
+    newTasks.value = []
   }
 }
 
 function cancel() {
   draft.value = copyOf(props.project)
   taskDueDates.value = { ...props.taskDueDates }
+  newTasks.value = structuredClone(toRaw(props.newTasks ?? []))
   emit('cancel')
 }
 </script>
@@ -177,7 +216,7 @@ function cancel() {
           <li v-for="task in projectTasks" :key="task.id">
             <span>
               <!-- On one line, so the space between the name and the note is kept -->
-              <span :class="{ struck: task.completed }">{{ task.name }}</span> <small v-if="taskDueDates[task.id]" class="pending">due date moves to {{ taskDueDates[task.id] }}</small>
+              <span :class="{ struck: task.completed }">{{ task.name }}</span> <small v-if="taskDueDates[task.id]" class="pending">due date moves to {{ taskDueDates[task.id] }}</small><small v-if="isNewTask(task.id)" class="pending"> new</small>
             </span>
             <button type="button" class="secondary outline" @click="removeTask(task.id)">Remove</button>
           </li>
@@ -191,6 +230,8 @@ function cancel() {
           </select>
           <button type="button" :disabled="!newTaskId || selectionIsLate" @click="addTask">Add task</button>
         </div>
+
+        <RoadmapImport :project="draft" :project-tasks="projectTasks" :capacity="capacity" @confirm="addImported" />
 
         <div v-for="task in clashes" :key="task.id" class="date-error" role="alert">
           <p>

@@ -45,6 +45,10 @@ export interface TaskSave {
 export interface ProjectSave {
   project: Project // its taskIds is the membership
   dueDates?: Record<string, string | null> // task id to its new due date
+  // Tasks to create with the project, from Import tasks in the project form: each must be new and
+  // listed in project.taskIds, and is saved in the same batch, so the project and its tasks are
+  // saved together or not at all
+  newTasks?: Task[]
 }
 
 // A save named a task or project that doesn't exist
@@ -134,14 +138,15 @@ function withErrandDefaults(task: Task, stored: Task | undefined, today: string 
 const repeats = (task: Task, stored: Task | undefined) =>
   isErrand(task) && task.completed && !stored?.completed && task.recurrence !== undefined && task.nextOccurrenceId === undefined
 
-export function planProjectSave(state: State, { project, dueDates = {} }: ProjectSave): Plan {
+export function planProjectSave(state: State, { project, dueDates = {}, newTasks = [] }: ProjectSave): Plan {
   checkKnown('task', state.tasks, Object.keys(dueDates))
+  const created = newTasks.map(clampStartDate)
   const after = {
     // The project form doesn't show start dates, so one a moved due date passes moves back with it
-    tasks: withDates(state.tasks, 'dueDate', dueDates).map(clampStartDate),
+    tasks: [...withDates(state.tasks, 'dueDate', dueDates).map(clampStartDate), ...created],
     projects: upsert(state.projects, project),
   }
-  return finish(state, after, { tasks: [], projects: [project] })
+  return finish(state, after, { tasks: created, projects: [project] })
 }
 
 // Tasks imported into a project at once (src/types/import.ts): each is created or updated, and

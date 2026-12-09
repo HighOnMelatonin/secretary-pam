@@ -113,7 +113,7 @@ function toggleAll() {
 // optional fields carry a form's unsaved changes when it's reopened after a failed save; newTask is
 // what a new task starts out as, such as an errand from the Today list's More.
 type Editor =
-  | { kind: 'project'; project?: Project; taskDueDates?: Record<string, string> }
+  | { kind: 'project'; project?: Project; taskDueDates?: Record<string, string>; newTasks?: Task[] }
   | { kind: 'task'; task?: Task; newTask?: Task; projectIds?: string[]; deadlines?: Record<string, string> }
   | { kind: 'tags' }
   | { kind: 'settings' }
@@ -243,14 +243,14 @@ watch(
 // archives completed projects along with it. On failure the form is reopened with the unsaved
 // project/task so no input is lost, along with the due dates or deadlines it moved to fix date
 // clashes. A clash the Worker refuses (ApiConflict) names the task and project in its message.
-async function onSaveProject(project: Project, taskDueDates: Record<string, string>) {
+async function onSaveProject(project: Project, taskDueDates: Record<string, string>, newTasks: Task[] = []) {
   error.value = null
   try {
-    await projectList.saveProject({ project, dueDates: taskDueDates })
+    await projectList.saveProject({ project, dueDates: taskDueDates, ...(newTasks.length ? { newTasks } : {}) })
     await close()
   } catch (e) {
     error.value = `Couldn't save "${project.name}": ${messageOf(e)}`
-    editor.value = { kind: 'project', project, taskDueDates }
+    editor.value = { kind: 'project', project, taskDueDates, newTasks }
   }
 }
 
@@ -364,6 +364,8 @@ async function onToggleTask(task: Task) {
       :tags="tags"
       :create-tag="createTag"
       :task-due-dates="editor.taskDueDates"
+      :new-tasks="editor.newTasks"
+      :capacity="settingsStore.settings.capacityMinutes"
       @save="onSaveProject"
       @cancel="close"
     />
@@ -391,6 +393,7 @@ async function onToggleTask(task: Task) {
       :tasks="tasks"
       :tags="tagsOf(page.project)"
       :pace="paceOf(page.project)"
+      :capacity="settingsStore.settings.capacityMinutes"
       @edit="open({ name: 'edit-project', params: { id: $event.id } })"
       @delivery-clash="onDeliveryClash"
       @edit-task="open({ name: 'edit-task', params: { id: $event.id } })"

@@ -26,6 +26,9 @@ export default defineConfig({
         plugins: [
           cloudflareTest({
             wrangler: { configPath: fileURLToPath(new URL('./wrangler.jsonc', import.meta.url)) },
+            // Workers AI only runs on Cloudflare, so without this every test run would sign in to
+            // Cloudflare. The tests replace the model call instead (worker/roadmapSuggest.ts).
+            remoteBindings: false,
             miniflare: {
               bindings: {
                 TEST_MIGRATIONS: migrations,

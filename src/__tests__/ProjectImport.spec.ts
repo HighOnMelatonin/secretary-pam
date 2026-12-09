@@ -51,7 +51,7 @@ async function mountProjectPage() {
 type Wrapper = Awaited<ReturnType<typeof mountProjectPage>>['wrapper']
 
 async function pasteAndReview(wrapper: Wrapper, text: string) {
-  await button(wrapper, 'Import').trigger('click')
+  await button(wrapper, 'Import project').trigger('click')
   await flushPromises()
   await wrapper.find('#import-text').setValue(text)
   await button(wrapper, 'Review import').trigger('click')
@@ -124,7 +124,7 @@ describe('ProjectImport', () => {
 
     await dialogButton(wrapper, 'Done').trigger('click')
     expect(wrapper.find('.import-dialog article').exists()).toBe(false)
-    expect(document.activeElement?.textContent).toBe('Import')
+    expect(document.activeElement?.textContent).toBe('Import project')
   })
 
   it('chooses every duplicate at once', async () => {
@@ -169,7 +169,7 @@ describe('ProjectImport', () => {
 
   it('reviews a chosen file straight away', async () => {
     const { wrapper } = await mountProjectPage()
-    await button(wrapper, 'Import').trigger('click')
+    await button(wrapper, 'Import project').trigger('click')
     await flushPromises()
     const input = wrapper.find('#import-file')
     Object.defineProperty(input.element, 'files', { value: [new File([exported()], 'thesis.json', { type: 'application/json' })] })

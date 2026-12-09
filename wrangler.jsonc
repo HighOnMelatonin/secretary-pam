@@ -25,6 +25,10 @@
   // Cloudflare Email Service, for password reset emails (worker/email.ts). Under `pnpm dev` and in
   // tests nothing is sent: Wrangler prints each email instead.
   "send_email": [{ "name": "EMAIL" }],
+  // Workers AI, for the effort estimates and splits Import tasks suggests (worker/roadmapSuggest.ts).
+  // It always runs on Cloudflare, even under `pnpm dev`, so suggestions need `wrangler login`
+  // there; tests replace it, and an import still works without it.
+  "ai": { "binding": "AI" },
   // Settings for Preview deployments (`wrangler preview`), which Cloudflare builds
   // for non-production branches. Bindings aren't inherited from above, so previews
   // get their own database and can't touch the real data.
@@ -36,6 +40,7 @@
         "database_id": "fba30148-1a8e-498f-8c53-60dd7559e96f"
       }
     ],
-    "send_email": [{ "name": "EMAIL" }]
+    "send_email": [{ "name": "EMAIL" }],
+    "ai": { "binding": "AI" }
   }
 }

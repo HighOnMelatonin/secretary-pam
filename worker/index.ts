@@ -3,7 +3,7 @@
 // from the built Vue app (see wrangler.jsonc).
 //
 //   GET    /api/projects       -> Project[]
-//   PUT    /api/projects/:id   -> saves { project, dueDates? }, returns the Changes it made
+//   PUT    /api/projects/:id   -> saves { project, dueDates?, newTasks? }, returns the Changes it made
 //   DELETE /api/projects/:id   -> 204
 //   POST   /api/projects/:id/import -> saves { tasks } into the project, returns the Changes it made
 //   GET    /api/tasks          -> Task[]
@@ -21,6 +21,8 @@
 //   GET    /api/priorities?today=YYYY-MM-DD -> exactly what prioritise() returns (src/types/priority.ts)
 //   GET    /api/forecast?today=YYYY-MM-DD   -> exactly what forecast() returns (src/types/forecast.ts)
 //   GET    /api/analytics?tz=&from=&to=&projectId= -> Analytics (src/types/analytics.ts), see analytics.ts
+//   POST   /api/roadmap/suggest -> { items } in, Import tasks' effort suggestions out; stores nothing
+//                                  (roadmapSuggest.ts)
 //
 // plus the sign-in routes in auth.ts, the Google Calendar routes in google.ts and the Telegram bot's
 // routes in pamBot/index.ts. Each object is split across its own table and the tables
@@ -111,6 +113,7 @@ import { handleGoogle } from './google'
 import { analyticsFor, parseAnalyticsQuery } from './analytics'
 import { clientOf, deleteStatements } from './history'
 import { countRequest, parseUsageReport } from './usage'
+import { suggestEfforts } from './roadmapSuggest'
 import type { ChangeSource, ClientOnlyAction } from '../src/types/usage'
 import { migrateOnce } from './migrate'
 import { forecast } from '../src/types/forecast'
@@ -406,28 +409,39 @@ function parseTaskPatch(body: unknown, id: string): { patch: TaskPatch } & Omit<
 // A project save: { project, dueDates? }
 function parseProjectSave(body: unknown, id: string): ProjectSave {
   check(isObject(body), 'Body must be a JSON object')
-  check(Object.hasOwn(body, 'project'), 'Body must be { project, dueDates? }')
-  const { dueDates } = body
+  check(Object.hasOwn(body, 'project'), 'Body must be { project, dueDates?, newTasks? }')
+  const { dueDates, newTasks } = body
   check(dueDates === undefined || isDateMap(dueDates), 'dueDates must map task ids to null or a YYYY-MM-DD date')
-  return { project: parseProject(body.project, id), dueDates }
+  const project = parseProject(body.project, id)
+  if (newTasks === undefined) return { project, dueDates }
+  const created = parseTaskList(newTasks, 'newTasks')
+  check(
+    created.every((t) => project.taskIds.includes(t.id)),
+    "newTasks must all be listed in the project's taskIds",
+  )
+  return { project, dueDates, newTasks: created }
 }
 
 // An import: { tasks }, each a whole Task. A task's problem is reported with its place in the
 // list, e.g. "tasks[2]: name must be a non-empty string".
 function parseTasksImport(body: unknown): TasksImport {
   check(isObject(body) && Object.hasOwn(body, 'tasks'), 'Body must be { tasks }')
-  const { tasks } = body
-  check(isList(tasks), `tasks must be a list of at most ${MAX_LIST_LENGTH} tasks`)
+  return { tasks: parseTaskList(body.tasks, 'tasks') }
+}
+
+// A list of whole Tasks, as an import or a project save's newTasks sends them
+function parseTaskList(tasks: unknown, field: string): Task[] {
+  check(isList(tasks), `${field} must be a list of at most ${MAX_LIST_LENGTH} tasks`)
   const parsed = tasks.map((task, i) => {
     try {
       check(isObject(task) && isId(task.id), `id must be a string of at most ${MAX_ID_LENGTH} characters`)
       return parseTask(task, task.id, { startAfterDue: 'allow' })
     } catch (e) {
-      throw e instanceof BadRequest ? new BadRequest(`tasks[${i}]: ${e.message}`) : e
+      throw e instanceof BadRequest ? new BadRequest(`${field}[${i}]: ${e.message}`) : e
     }
   })
-  check(allDifferent(parsed.map((t) => t.id)), 'tasks must not list a task twice')
-  return { tasks: parsed }
+  check(allDifferent(parsed.map((t) => t.id)), `${field} must not list a task twice`)
+  return parsed
 }
 
 // A quick action: { action, ... } with what that action needs (TaskAction in operations.ts)
@@ -926,8 +940,14 @@ const RESOURCES: Record<string, Resource> = {
     list: listProjects,
     save(db, userId, id, body, source) {
       const save = parseProjectSave(body, id)
-      const saving = { tasks: [], projects: [save.project] }
-      return saveWithRules(db, userId, (state) => planProjectSave(state, save), saving, source)
+      const saving = { tasks: save.newTasks ?? [], projects: [save.project] }
+      const plan = (state: State) => {
+        // New, so a project save can't change a task it doesn't show
+        const known = new Set(state.tasks.map((t) => t.id))
+        check(!(save.newTasks ?? []).some((t) => known.has(t.id)), 'newTasks must be tasks that do not exist yet')
+        return planProjectSave(state, save)
+      }
+      return saveWithRules(db, userId, plan, saving, source)
     },
     remove: (db, userId, id, source) => deleteLogged(db, userId, 'projects', id, planProjectDelete, source),
   },
@@ -1007,9 +1027,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext, handled
   // /api/telegram, /api/telegram/link-code and /api/telegram/webhook
   const isTelegram = name === 'telegram' && rest.length === 0
   const isUsage = name === 'usage' && !rawId
+  const isRoadmap = name === 'roadmap' && rawId === 'suggest' && rest.length === 0
   if (
     api !== 'api' ||
-    !(resource || name === 'auth' || isGoogle || isEvents || isSettings || isPlanning || isAnalytics || isTelegram || isUsage) ||
+    !(resource || name === 'auth' || isGoogle || isEvents || isSettings || isPlanning || isAnalytics || isTelegram || isUsage || isRoadmap) ||
     (rest.length > 0 && !isGoogle && !isImport && !isAction)
   ) {
     return error(404, 'Not found')
@@ -1032,6 +1053,10 @@ async function handle(request: Request, env: Env, ctx: ExecutionContext, handled
       if (request.method !== 'POST') return error(405, 'Method not allowed')
       handled.reported = parseUsageReport(await readJson(request))
       return new Response(null, { status: 204 })
+    }
+    if (isRoadmap) {
+      if (request.method !== 'POST') return error(405, 'Method not allowed')
+      return json(await suggestEfforts(env, await readJson(request, MAX_IMPORT_BODY_BYTES)))
     }
     if (isEvents) {
       if (request.method !== 'GET') return error(405, 'Method not allowed')

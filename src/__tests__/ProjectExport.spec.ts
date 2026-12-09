@@ -52,7 +52,7 @@ afterEach(() => {
 describe('ProjectExport', () => {
   it('opens from the Export button beside Edit, with Markdown and without completed tasks to start', async () => {
     const { wrapper } = await mountProjectPage()
-    expect(wrapper.findAll('.page-header button').map((b) => b.text())).toEqual(['Edit', 'Export', 'Import'])
+    expect(wrapper.findAll('.page-header button').map((b) => b.text())).toEqual(['Edit', 'Export', 'Import project'])
     expect(wrapper.find('.export-dialog article').exists()).toBe(false)
 
     await openExport(wrapper)
