@@ -21,10 +21,12 @@ export const useProjectList = defineStore('projectList', () => {
     projects.value = await api.list('projects')
   }
 
-  // Like taskList.saveTask, for a project
+  // Like taskList.saveTask, for a project. Tasks from Import tasks in the form are saved with it,
+  // and the import is then reported as an action of its own; a report that fails is only a statistic.
   async function saveProject(input: ProjectSave) {
     const exists = projects.value.some((p) => p.id === input.project.id)
     applyChanges(await api.saveProject(input, exists ? 'project_edit' : 'project_create'))
+    if (input.newTasks?.length) api.reportUsage('roadmap_import').catch(() => {})
   }
 
   return { projects, liveProjects, archivedProjects, load, saveProject }

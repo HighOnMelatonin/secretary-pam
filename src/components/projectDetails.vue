@@ -2,24 +2,28 @@
 // Page for one project, using the whole width of the screen: its details and progress, its
 // timeline, every task with its description, and its reference links. Each task links to its own
 // page and its check mark marks it done or not done; the Edit buttons open the project's or a
-// task's form, Export shares a copy of its tasks, and Import reads such a copy back in.
+// task's form, Export shares a copy of its tasks, Import project reads such a copy back in, and
+// Import tasks, under the task list, adds tasks from a markdown roadmap.
 import { computed } from 'vue'
 import DeliveryPassed from './deliveryPassed.vue'
 import ProjectExport from './projectExport.vue'
 import ProjectImport from './projectImport.vue'
 import ProjectTimeline from './projectTimeline.vue'
+import RoadmapImport from './roadmapImport.vue'
 import TaskRow from './taskRow.vue'
 import type { ProjectForecast } from '@/types/forecast'
 import { completionStatus, isOverdue as isProjectOverdue, resolveTasks, type Project } from '@/types/project'
 import { safeHref } from '@/types/limits'
 import { tagStyle, type Tag } from '@/types/tag'
 import type { Task } from '@/types/task'
+import type { UserSettings } from '@/types/settings'
 
 const props = defineProps<{
   project: Project
   tasks: Task[] // all tasks; the project's own are looked up by id
   tags: Tag[] // the project's tags
   pace?: ProjectForecast | null // the forecast for the project, for the Delivery date passed flag
+  capacity?: UserSettings['capacityMinutes'] // for Import tasks' dates
 }>()
 
 defineEmits<{
@@ -90,6 +94,7 @@ const status = computed(() => completionStatus(props.project, props.tasks))
           />
         </ul>
         <p v-else><small>No tasks in this project yet.</small></p>
+        <RoadmapImport :project="project" :project-tasks="projectTasks" :capacity="capacity" save-now />
       </section>
 
       <section v-if="project.links.length">

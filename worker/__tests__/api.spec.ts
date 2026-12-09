@@ -6,6 +6,8 @@ import { beforeEach, describe, it, expect } from 'vitest'
 import type { LoggedEvent } from '../../src/types/events'
 import type { ProjectSave, TaskSave } from '../../src/types/operations'
 import type { Project } from '../../src/types/project'
+import { parseRoadmap } from '../../src/types/roadmap'
+import { planRows, planTasks } from '../../src/types/roadmapPlan'
 import type { Tag } from '../../src/types/tag'
 import type { Task } from '../../src/types/task'
 import * as helpers from './helpers'
@@ -749,6 +751,89 @@ describe('importing tasks into a project', () => {
     const events: LoggedEvent[] = (await call('GET', 'events?projectId=p')).body
     expect(events.map((e) => [e.kind, e.taskId])).toContainEqual(['task_added_to_project', 'c'])
   })
+
+  // Import tasks (src/types/roadmapPlan.ts): relations point at tasks earlier in the same batch,
+  // or at a task already in the project, which D1's foreign keys allow row by row
+  describe('from a roadmap', () => {
+    const roadmap = parseRoadmap('## v1\n**Scope**\n- Draft\n- Outline\n**Done when**\n- Reviewed\n## v2\n**Scope**\n- Print\n')
+
+    const roadmapTasks = () => {
+      let n = 0
+      return planTasks(roadmap, planRows(roadmap, [existing]), {}, () => `r${++n}`)
+    }
+
+    it('saves every task and its relations in one batch, relating them to the duplicate already there', async () => {
+      const tasks = roadmapTasks()
+      // "Draft" is already in the project, so the gate is blocked by it rather than by a copy
+      expect(tasks.map((t) => [t.id, t.name, t.relations])).toEqual([
+        ['r1', 'v1 · Outline', []],
+        ['r2', 'v1: done when', [{ taskId: 'a', type: 'blocked_by' }, { taskId: 'r1', type: 'blocked_by' }]],
+        ['r3', 'v2 · Print', [{ taskId: 'r2', type: 'blocked_by' }]],
+      ])
+      expect((await importTasks('p', tasks)).status).toBe(200)
+      expect(await listTasks()).toEqual([task('b'), existing, ...tasks])
+      expect((await listProjects())[0]!.taskIds).toEqual(['a', 'r1', 'r2', 'r3'])
+    })
+
+    it('saves none of them when one is refused', async () => {
+      const tasks = roadmapTasks()
+      tasks[2] = { ...tasks[2]!, dueDate: '2026-12-14' }
+      expect((await importTasks('p', tasks)).status).toBe(409)
+      expect(await listTasks()).toEqual([task('b'), existing])
+    })
+  })
+})
+
+// Import tasks in the project form: the tasks are saved with the project, in one batch
+describe('saving a project with new tasks', () => {
+  const first = task('n1', { name: 'v1 · Outline', dueDate: '2026-12-08', startDate: '2026-12-07' })
+  const gate = task('n2', { name: 'v1: done when', dueDate: '2026-12-09', relations: [{ taskId: 'n1', type: 'blocked_by' }] })
+  const withTasks = project('p', { name: 'Thesis', deliveryDate: '2026-12-10', taskIds: ['n1', 'n2'] })
+
+  it('creates the project and its tasks together', async () => {
+    expect(await planProject({ project: withTasks, newTasks: [first, gate] })).toEqual({
+      status: 200,
+      body: { tasks: [first, gate], projects: [withTasks] },
+    })
+    expect(await listTasks()).toEqual([first, gate])
+    expect(await listProjects()).toEqual([withTasks])
+  })
+
+  it('adds them to a project that exists, beside its own tasks', async () => {
+    await saveTask(task('a'))
+    await saveProject(project('p', { name: 'Thesis', deliveryDate: '2026-12-10', taskIds: ['a'] }))
+    const edited = { ...withTasks, taskIds: ['a', 'n1', 'n2'] }
+    expect((await planProject({ project: edited, newTasks: [first, gate] })).status).toBe(200)
+    expect((await listProjects())[0]!.taskIds).toEqual(['a', 'n1', 'n2'])
+  })
+
+  it('saves neither the project nor any task when one clashes', async () => {
+    const late = { ...gate, dueDate: '2026-12-14' }
+    const response = await planProject({ project: withTasks, newTasks: [first, late] })
+    expect(response.status).toBe(409)
+    expect(response.body.clashes).toEqual([{ taskId: 'n2', projectId: 'p', dueDate: '2026-12-14', deliveryDate: '2026-12-10' }])
+    expect(await listTasks()).toEqual([])
+    expect(await listProjects()).toEqual([])
+  })
+
+  it.each([
+    ['a task the project does not list', { project: { ...withTasks, taskIds: ['n1'] }, newTasks: [first, gate] }, "newTasks must all be listed in the project's taskIds"],
+    ['an invalid task, by its place', { project: withTasks, newTasks: [first, { ...gate, name: '' }] }, 'newTasks[1]: name must be a non-empty string'],
+    ['the same task twice', { project: withTasks, newTasks: [first, first] }, 'newTasks must not list a task twice'],
+    ['a list that is not one', { project: withTasks, newTasks: {} }, 'newTasks must be a list of at most 500 tasks'],
+  ])('refuses %s, saving nothing', async (_, body, error) => {
+    expect(await call('PUT', 'projects/p', body)).toEqual({ status: 400, body: { error } })
+    expect(await listProjects()).toEqual([])
+  })
+
+  it('refuses a task that already exists, so a project save never changes one', async () => {
+    await saveTask(task('n1'))
+    expect(await planProject({ project: withTasks, newTasks: [first, gate] })).toEqual({
+      status: 400,
+      body: { error: 'newTasks must be tasks that do not exist yet' },
+    })
+    expect(await listTasks()).toEqual([task('n1')])
+  })
 })
 
 describe('bare bodies', () => {
@@ -763,7 +848,7 @@ describe('bare bodies', () => {
   it('refuses a bare project, saving nothing', async () => {
     expect(await call('PUT', 'projects/p', project('p'))).toEqual({
       status: 400,
-      body: { error: 'Body must be { project, dueDates? }' },
+      body: { error: 'Body must be { project, dueDates?, newTasks? }' },
     })
     expect(await listProjects()).toEqual([])
   })

@@ -13,8 +13,9 @@ import {
 import { HttpError } from './auth'
 import { clientOf } from './history'
 
-// Requests that change nothing, whatever their method: a preview of new settings is only looked at
-const NOT_ACTIONS = new Set(['POST settings/preview'])
+// Requests that change nothing, whatever their method: a preview of new settings is only looked at,
+// and Import tasks' suggestions are only shown (the import itself is counted as roadmap_import)
+const NOT_ACTIONS = new Set(['POST settings/preview', 'POST roadmap/suggest'])
 
 // Adds one to the account's count for this hour. The time is passed in so tests can pin it.
 export async function countAction(db: D1Database, userId: string, client: Client, action: string, now = new Date()) {
